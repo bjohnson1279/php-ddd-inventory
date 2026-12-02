@@ -85,12 +85,15 @@ class ApprovalWorkflowService
      * Processes an approve or reject decision on a pending request.
      */
     public function processDecision(
+        string $tenantId,
         string $requestId,
         string $deciderId,
         string $decision,
         ?string $notes = null
     ): array {
-        $requestRecord = ApprovalRequestModel::with(['workflow', 'decisions'])->find($requestId);
+        $requestRecord = ApprovalRequestModel::with(['workflow', 'decisions'])
+            ->where('tenant_id', $tenantId)
+            ->find($requestId);
 
         if (!$requestRecord) {
             throw new Exception("Approval request {$requestId} not found.");
@@ -145,7 +148,7 @@ class ApprovalWorkflowService
             $request->approve($decisionRecord, $requiredCount);
         }
 
-        Capsule::transaction(function () use ($decisionId, $requestId, $decisionRecord, $deciderId, $decision, $notes, $request) {
+        Capsule::transaction(function () use ($tenantId, $decisionId, $requestId, $decisionRecord, $deciderId, $decision, $notes, $request) {
             ApprovalDecisionModel::create([
                 'id' => $decisionId,
                 'request_id' => $requestId,
@@ -156,7 +159,7 @@ class ApprovalWorkflowService
                 'decided_at' => $decisionRecord->decidedAt
             ]);
 
-            ApprovalRequestModel::where('id', $requestId)->update([
+            ApprovalRequestModel::where('tenant_id', $tenantId)->where('id', $requestId)->update([
                 'status' => $request->getStatus(),
                 'current_step' => $request->getCurrentStep(),
             ]);

@@ -38,6 +38,8 @@ class Permission
 
     // User / access management (admin only)
     public const USERS_MANAGE        = 'users:manage';
+    public const APPROVAL_VIEW       = 'approval:view';
+    public const APPROVAL_MANAGE     = 'approval:manage';
 
     private string $value;
 

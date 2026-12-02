@@ -22,6 +22,7 @@ class SqliteSetup
             self::getRfidQueries(),
             self::getLogisticsErpQueries(),
             self::getReportingQueries(),
+            self::getApprovalQueries(),
             self::getWorkforceQueries(),
             self::getPricingQueries(),
             self::getCvGatewayQueries()
@@ -671,6 +672,46 @@ class SqliteSetup
               layout_y INTEGER NOT NULL DEFAULT 0,
               width INTEGER NOT NULL DEFAULT 1,
               height INTEGER NOT NULL DEFAULT 1
+            )"
+        ];
+    }
+
+    private static function getApprovalQueries(): array
+    {
+        return [
+            "CREATE TABLE IF NOT EXISTS approval_workflows (
+              id TEXT PRIMARY KEY,
+              tenant_id TEXT NOT NULL,
+              name TEXT NOT NULL,
+              trigger_event TEXT NOT NULL,
+              config TEXT NOT NULL,
+              is_active BOOLEAN DEFAULT TRUE,
+              created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE (tenant_id, trigger_event)
+            )",
+            "CREATE TABLE IF NOT EXISTS approval_requests (
+              id TEXT PRIMARY KEY,
+              tenant_id TEXT NOT NULL,
+              workflow_id TEXT NOT NULL REFERENCES approval_workflows(id),
+              reference_type TEXT NOT NULL,
+              reference_id TEXT NOT NULL,
+              requester_id TEXT NOT NULL,
+              status TEXT DEFAULT 'PENDING',
+              current_step INTEGER DEFAULT 0,
+              payload TEXT NOT NULL,
+              expires_at DATETIME,
+              created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS approval_decisions (
+              id TEXT PRIMARY KEY,
+              request_id TEXT NOT NULL REFERENCES approval_requests(id),
+              step_index INTEGER NOT NULL,
+              decider_id TEXT NOT NULL,
+              decision TEXT NOT NULL,
+              notes TEXT,
+              decided_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )"
         ];
     }

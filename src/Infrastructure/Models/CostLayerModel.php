@@ -20,6 +20,7 @@ class CostLayerModel extends Model
         'unit_cost_cents',
         'purchase_order_id',
         'received_at',
+        'serial_number',
         'lot_number',
         'expiration_date'
     ];

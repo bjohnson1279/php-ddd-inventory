@@ -8,9 +8,12 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\Schema\Blueprint;
 use InventoryApp\Domain\Inventory\Services\SlottingOptimizer;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class SlottingOptimizerTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private string|false $previousSidecarUrl;
 
     protected function setUp(): void
@@ -19,14 +22,7 @@ class SlottingOptimizerTest extends TestCase
         // Force immediate connection refusal so local fallback heuristic executes fast
         putenv('PYTHON_SIDECAR_URL=http://127.0.0.1:1/optimize');
 
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('warehouse_locations', function (Blueprint $table) {
@@ -60,6 +56,7 @@ class SlottingOptimizerTest extends TestCase
         } else {
             putenv('PYTHON_SIDECAR_URL=' . $this->previousSidecarUrl);
         }
+        $this->restoreCapsuleState();
     }
 
     public function testReturnsEmptyWhenNoLocationsExist(): void

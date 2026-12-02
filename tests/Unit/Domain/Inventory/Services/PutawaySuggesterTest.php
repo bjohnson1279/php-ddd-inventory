@@ -17,19 +17,15 @@ use InventoryApp\Domain\Inventory\ValueObjects\LocationId;
 use InventoryApp\Domain\Inventory\ValueObjects\Quantity;
 use InventoryApp\Domain\Inventory\ValueObjects\SKU;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class PutawaySuggesterTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('catalog_variants', function (Blueprint $table) {
@@ -47,6 +43,11 @@ class PutawaySuggesterTest extends TestCase
             $table->string('location_id');
             $table->integer('stock_quantity');
         });
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     private function makeProduct(string $skuStr, ?int $weight = 1000, ?float $volume = 0.5): Product

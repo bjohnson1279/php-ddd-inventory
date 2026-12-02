@@ -24,21 +24,22 @@ use InventoryApp\Infrastructure\IoT\RfidBulkScanWorker;
 use InventoryApp\Infrastructure\Persistence\TenantConnectionPool;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class RfidBulkScanWorkerTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private Capsule $capsule;
 
     protected function setUp(): void
     {
-        $this->capsule = new Capsule();
-        $this->capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $this->capsule->setAsGlobal();
-        $this->capsule->bootEloquent();
+        $this->capsule = $this->bootInMemorySqlite();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     private function makeWorker(

@@ -14,23 +14,18 @@ use InventoryApp\Domain\Inventory\ValueObjects\LocationId;
 use InventoryApp\Infrastructure\Http\Controllers\WarehouseLocationController;
 use InventoryApp\Infrastructure\Http\RequestInterface;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class WarehouseLocationControllerTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private WarehouseLocationController $controller;
 
     protected function setUp(): void
     {
         $this->controller = new WarehouseLocationController();
-
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('locations', function (Blueprint $table) {
@@ -45,6 +40,11 @@ class WarehouseLocationControllerTest extends TestCase
             $table->integer('grid_x')->default(0);
             $table->integer('grid_y')->default(0);
         });
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     public function testSaveWithExplicitFieldsAndWithPath(): void

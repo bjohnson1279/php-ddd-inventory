@@ -11,21 +11,17 @@ use InventoryApp\Domain\Inventory\Entities\LedgerEntry;
 use InventoryApp\Domain\Inventory\Enums\ReasonCode;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentLedgerRepository;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class EloquentLedgerRepositoryTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private EloquentLedgerRepository $repo;
 
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('ledger_entries', function (Blueprint $table) {
@@ -63,6 +59,11 @@ class EloquentLedgerRepositoryTest extends TestCase
         });
 
         $this->repo = new EloquentLedgerRepository('tenant-1');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     public function testAppendAllEmptyIsNoOp(): void

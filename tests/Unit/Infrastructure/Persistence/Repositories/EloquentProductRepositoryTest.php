@@ -14,26 +14,27 @@ use InventoryApp\Domain\Inventory\ValueObjects\SKU;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentProductRepository;
 use InventoryApp\Infrastructure\Persistence\SqliteSetup;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class EloquentProductRepositoryTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private EloquentProductRepository $repo;
 
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $capsule = $this->bootInMemorySqlite();
 
         require_once __DIR__ . '/../../../../../src/Infrastructure/Persistence/sqlite_setup.php';
         SqliteSetup::createSchema($capsule->getConnection());
 
         $this->repo = new EloquentProductRepository('tenant-1');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     public function testSqliteSchemaCreatedAndProductCrudLifecycle(): void

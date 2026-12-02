@@ -14,9 +14,11 @@ use InventoryApp\Infrastructure\Models\JournalEntryModel;
 use InventoryApp\Infrastructure\Models\LedgerEntryModel;
 use InventoryApp\Infrastructure\Models\ProductModel;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class AuditProcessorServiceTest extends TestCase
 {
+    use UsesInMemorySqlite;
     /** @var array<string, mixed> */
     private array $savedEnv = [];
 
@@ -39,14 +41,7 @@ class AuditProcessorServiceTest extends TestCase
             $this->setEnvVar($key, null);
         }
 
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('shopify_sku_mappings', function (Blueprint $table) {
@@ -127,6 +122,7 @@ class AuditProcessorServiceTest extends TestCase
                 $_SERVER[$key] = $saved['server'];
             }
         }
+        $this->restoreCapsuleState();
     }
 
     private function setEnvVar(string $key, ?string $value): void

@@ -14,21 +14,17 @@ use InventoryApp\Domain\Inventory\ValueObjects\SKU;
 use InventoryApp\Infrastructure\Models\OutboxEventModel;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentOutboxRepository;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class EloquentOutboxRepositoryTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private EloquentOutboxRepository $repo;
 
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         Capsule::schema()->create('outbox_events', function (Blueprint $table) {
             $table->string('id')->primary();
@@ -42,6 +38,11 @@ class EloquentOutboxRepositoryTest extends TestCase
         });
 
         $this->repo = new EloquentOutboxRepository();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     public function testSaveArrayAndDomainEventAndFetchPending(): void

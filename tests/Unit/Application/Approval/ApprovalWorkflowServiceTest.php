@@ -13,21 +13,17 @@ use InventoryApp\Infrastructure\Models\ApprovalDecisionModel;
 use InventoryApp\Infrastructure\Models\ApprovalRequestModel;
 use InventoryApp\Infrastructure\Models\ApprovalWorkflowModel;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class ApprovalWorkflowServiceTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private ApprovalWorkflowService $service;
 
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('approval_workflows', function (Blueprint $table) {
@@ -63,6 +59,11 @@ class ApprovalWorkflowServiceTest extends TestCase
         });
 
         $this->service = new ApprovalWorkflowService($this->createMock(EventDispatcher::class));
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     private function seedWorkflow(string $id, string $tenantId, bool $isActive = true): void

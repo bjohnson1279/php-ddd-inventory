@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/Unit/Support/UsesInMemorySqlite.php';
 
 // Custom autoloader fallback for Domain classes defined in multi-class files
 spl_autoload_register(function ($class) {

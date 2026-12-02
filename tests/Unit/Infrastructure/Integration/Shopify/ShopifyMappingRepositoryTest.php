@@ -8,21 +8,17 @@ use Illuminate\Database\Capsule\Manager as Capsule;
 use Illuminate\Database\Schema\Blueprint;
 use InventoryApp\Infrastructure\Integration\Shopify\ShopifyMappingRepository;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class ShopifyMappingRepositoryTest extends TestCase
 {
+    use UsesInMemorySqlite;
+
     private ShopifyMappingRepository $repo;
 
     protected function setUp(): void
     {
-        $capsule = new Capsule();
-        $capsule->addConnection([
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
-        $capsule->setAsGlobal();
-        $capsule->bootEloquent();
+        $this->bootInMemorySqlite();
 
         $schema = Capsule::schema();
         $schema->create('shopify_sku_mappings', function (Blueprint $table) {
@@ -44,6 +40,11 @@ class ShopifyMappingRepositoryTest extends TestCase
         ]);
 
         $this->repo = new ShopifyMappingRepository();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreCapsuleState();
     }
 
     public function testPreloadAndLookupSkuMappingsIncludingNegativeCacheAndSaveInvalidation(): void

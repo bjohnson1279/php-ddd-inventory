@@ -237,6 +237,7 @@ class RequestAdapter implements RequestInterface
 {
     private array $body;
     private array $query;
+    private array $attributes = [];
 
     public function __construct()
     {
@@ -248,6 +249,21 @@ class RequestAdapter implements RequestInterface
     public function getBody(): string
     {
         return json_encode($this->body);
+    }
+
+    public function input(): array
+    {
+        return $this->body;
+    }
+
+    public function getAttribute(string $key)
+    {
+        return $this->attributes[$key] ?? null;
+    }
+
+    public function setAuthenticatedIdentity(string $tenantId, string $userId, array $roles): void
+    {
+        $this->attributes = ['tenantId' => $tenantId, 'userId' => $userId, 'roles' => $roles];
     }
 
     public function validate(array $rules): array
@@ -307,7 +323,7 @@ class RequestAdapter implements RequestInterface
 // ── Auth middleware helper ────────────────────────────────────────────────────
 use InventoryApp\Infrastructure\Identity\ApiTokenService;
 
-function requireAuth(?string $resource = null, ?string $action = null): void
+function requireAuth(?string $resource = null, ?string $action = null, ?RequestAdapter $request = null): void
 {
     $headers    = function_exists('getallheaders') ? getallheaders() : [];
     $authHeader = $headers['Authorization'] ?? $headers['authorization'] ?? ($GLOBALS['__TEST_AUTH_HEADER__'] ?? '');
@@ -363,6 +379,11 @@ function requireAuth(?string $resource = null, ?string $action = null): void
             echo json_encode(['error' => "Forbidden: Missing permission '{$required}'"]);
             exit;
         }
+    }
+
+    if ($request !== null) {
+        $roleIds = array_map(static fn ($role) => $role->getId(), $user?->getRoles() ?? []);
+        $request->setAuthenticatedIdentity($tokenData->tenant_id, $tokenData->user_id, $roleIds);
     }
 
     if (getenv('DB_CONNECTION') === 'pgsql' || getenv('DB_CONNECTION') === '') {
@@ -3098,7 +3119,7 @@ if ($method === 'GET' && $uri === '/api/sustainability/emissions-report') {
 
 // ── Approval Routes ────────────────────────────────────────────────────────────
 if ($method === 'GET' && $uri === '/api/approvals/workflows') {
-    requireAuth('approval', 'view');
+    requireAuth('approval', 'view', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->listWorkflows($request);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3106,7 +3127,7 @@ if ($method === 'GET' && $uri === '/api/approvals/workflows') {
 }
 
 if ($method === 'POST' && $uri === '/api/approvals/workflows') {
-    requireAuth('approval', 'manage');
+    requireAuth('approval', 'manage', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->createWorkflow($request);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3114,7 +3135,7 @@ if ($method === 'POST' && $uri === '/api/approvals/workflows') {
 }
 
 if ($method === 'PUT' && preg_match('#^/api/approvals/workflows/([^/]+)$#', $uri, $m)) {
-    requireAuth('approval', 'manage');
+    requireAuth('approval', 'manage', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->updateWorkflow($request, $m[1]);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3122,7 +3143,7 @@ if ($method === 'PUT' && preg_match('#^/api/approvals/workflows/([^/]+)$#', $uri
 }
 
 if ($method === 'POST' && preg_match('#^/api/approvals/workflows/([^/]+)/toggle$#', $uri, $m)) {
-    requireAuth('approval', 'manage');
+    requireAuth('approval', 'manage', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->toggleWorkflow($request, $m[1]);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3130,7 +3151,7 @@ if ($method === 'POST' && preg_match('#^/api/approvals/workflows/([^/]+)/toggle$
 }
 
 if ($method === 'GET' && $uri === '/api/approvals/pending') {
-    requireAuth('approval', 'view');
+    requireAuth('approval', 'view', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->listPendingRequests($request);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3138,7 +3159,7 @@ if ($method === 'GET' && $uri === '/api/approvals/pending') {
 }
 
 if ($method === 'GET' && preg_match('#^/api/approvals/([^/]+)$#', $uri, $m)) {
-    requireAuth('approval', 'view');
+    requireAuth('approval', 'view', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->getApprovalRequest($request, $m[1]);
     http_response_code($response->getStatusCode());
     echo $response->getContent();
@@ -3146,7 +3167,7 @@ if ($method === 'GET' && preg_match('#^/api/approvals/([^/]+)$#', $uri, $m)) {
 }
 
 if ($method === 'POST' && preg_match('#^/api/approvals/([^/]+)/decide$#', $uri, $m)) {
-    requireAuth('approval', 'manage');
+    requireAuth('approval', 'manage', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->submitDecision($request, $m[1]);
     http_response_code($response->getStatusCode());
     echo $response->getContent();

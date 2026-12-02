@@ -37,6 +37,8 @@ class Role
             Permission::INVENTORY_ALLOCATE,
             Permission::PRODUCT_MANAGE,
             Permission::RMA_CREATE,
+            Permission::APPROVAL_VIEW,
+            Permission::APPROVAL_MANAGE,
         ],
         self::MANAGER => [
             Permission::INVENTORY_RECEIVE,

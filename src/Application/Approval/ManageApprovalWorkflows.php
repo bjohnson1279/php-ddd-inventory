@@ -93,6 +93,6 @@ class ManageApprovalWorkflows
 
     public function submitDecision(string $tenantId, string $requestId, string $userId, string $decision, ?string $notes = null): array
     {
-        return $this->workflowService->processDecision($requestId, $userId, $decision, $notes);
+        return $this->workflowService->processDecision($tenantId, $requestId, $userId, $decision, $notes);
     }
 }

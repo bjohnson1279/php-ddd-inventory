@@ -5,6 +5,7 @@ namespace InventoryApp\Tests\Unit\Application\Approval;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Approval\ManageApprovalWorkflows;
 use InventoryApp\Application\Approval\ApprovalWorkflowService;
+use InventoryApp\Domain\Shared\Events\EventDispatcher;
 use InventoryApp\Infrastructure\Models\ApprovalWorkflowModel;
 use InventoryApp\Infrastructure\Models\ApprovalRequestModel;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -135,7 +136,7 @@ class ManageApprovalWorkflowsTest extends TestCase
     {
         $this->serviceMock->expects($this->once())
             ->method('processDecision')
-            ->with('req_1', 'user_1', 'APPROVED', 'Looks good')
+            ->with('tenant-1', 'req_1', 'user_1', 'APPROVED', 'Looks good')
             ->willReturn(['status' => 'APPROVED', 'referenceType' => 'PO', 'referenceId' => 'po_1']);
 
         $result = $this->manageWorkflows->submitDecision('tenant-1', 'req_1', 'user_1', 'APPROVED', 'Looks good');
@@ -147,12 +148,30 @@ class ManageApprovalWorkflowsTest extends TestCase
     {
         $this->serviceMock->expects($this->once())
             ->method('processDecision')
-            ->with('req_99', 'user_1', 'APPROVED', null)
+            ->with('tenant-1', 'req_99', 'user_1', 'APPROVED', null)
             ->willThrowException(new Exception("Approval request req_99 not found."));
 
         $this->expectException(Exception::class);
         $this->expectExceptionMessage("Approval request req_99 not found.");
 
         $this->manageWorkflows->submitDecision('tenant-1', 'req_99', 'user_1', 'APPROVED');
+    }
+
+    public function testSubmitDecisionRequiresRequestInAuthenticatedTenant(): void
+    {
+        Capsule::table('approval_requests')->insert([
+            'id' => 'req_other_tenant',
+            'tenant_id' => 'tenant-2',
+            'workflow_id' => 'wf_other_tenant',
+            'reference_type' => 'PO',
+            'reference_id' => 'po_2',
+            'status' => 'PENDING',
+            'payload' => '{}',
+        ]);
+        $service = new ManageApprovalWorkflows(new ApprovalWorkflowService(new EventDispatcher()));
+
+        $this->expectExceptionMessage('Approval request req_other_tenant not found.');
+
+        $service->submitDecision('tenant-1', 'req_other_tenant', 'user_1', 'APPROVED');
     }
 }

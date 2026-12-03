@@ -119,7 +119,7 @@ class ApprovalController
         $decision = $data['decision'] ?? null;
         $notes = $data['notes'] ?? null;
 
-        if (!$decision) {
+        if (!in_array($decision, ['APPROVED', 'REJECTED'], true)) {
             return new Response(['error' => 'Decision is required (APPROVED or REJECTED)'], 400);
         }
 

@@ -3024,16 +3024,26 @@ if ($method === 'POST' && $uri === '/api/rma/inspect') {
 if ($method === 'POST' && $uri === '/api/supplier/asn') {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $items = json_decode($input['lineItemsJson'] ?? '[]', true) ?: [];
-    echo json_encode([
-        'success' => true,
-        'asnNumber' => $input['asnNumber'] ?? 'ASN-101',
-        'supplierId' => $input['supplierId'] ?? 'SUP-101',
-        'expectedDelivery' => $input['expectedDelivery'] ?? (new DateTimeImmutable())->format(DATE_ATOM),
-        'itemCount' => count($items),
-        'status' => 'IN_TRANSIT',
-        'createdAt' => (new DateTimeImmutable())->format(DATE_ATOM)
-    ]);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SupplierPortalController())->submitASN(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'GET' && $uri === '/api/supplier/asn') {
+    requireAuth();
+    $supplierId = isset($_GET['supplierId']) && is_string($_GET['supplierId']) ? $_GET['supplierId'] : null;
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SupplierPortalController())->listASNs(tenantId(), $supplierId);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && preg_match('#^/api/supplier/asn/([^/]+)/deliver$#', $uri, $m)) {
+    requireAuth();
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SupplierPortalController())->deliverASN(tenantId(), $m[1]);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
@@ -3071,49 +3081,26 @@ if ($method === 'POST' && $uri === '/api/hardware/print-thermal') {
 if ($method === 'POST' && $uri === '/api/digital-twin/simulate') {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $waves = (int)($input['orderWaveCount'] ?? 10);
-    $pickers = (int)($input['activePickersCount'] ?? 5);
-    $totalOrders = $waves * 25;
-    echo json_encode([
-        'scenarioId' => 'SIM-' . rand(1000, 9999),
-        'durationSeconds' => 3600,
-        'totalOrdersProcessed' => $totalOrders,
-        'averageFulfillmentTimeMinutes' => round(12.5 / ($pickers / 5), 1),
-        'bottleneckBinId' => 'BIN-B-104',
-        'throughputPerHour' => round($totalOrders / 2, 1),
-        'pickerUtilizationRate' => 0.88,
-        'congestionHotspots' => ['Aisle 2 - High Velocity Rack', 'Dispatch Dock B']
-    ]);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SidecarIntelligenceController())->simulateDigitalTwin($input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
 if ($method === 'POST' && $uri === '/api/copilot/query') {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $query = $input['query'] ?? 'What is the stockout risk?';
-    echo json_encode([
-        'query' => $query,
-        'intent' => 'INVENTORY_METRICS_QUERY',
-        'insights' => "Analysis for \"{$query}\": Stock levels are optimal across primary fulfillment nodes. Reorder risk is low.",
-        'metricData' => ['activeSkus' => 1450, 'totalStockOnHand' => 48900, 'stockoutRiskPercent' => 1.2],
-        'suggestedActions' => ['Trigger replenishment for SKU-1002', 'Audit Bin B-104 for velocity bottleneck']
-    ]);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SidecarIntelligenceController())->queryCopilot(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
 if ($method === 'GET' && $uri === '/api/sustainability/emissions-report') {
     requireAuth();
-    $tenantId = tenantId();
-    echo json_encode([
-        'tenantId' => $tenantId,
-        'period' => '2026-Q3',
-        'transportEmissionsCo2eKg' => 12450.80,
-        'facilityEmissionsCo2eKg' => 3820.40,
-        'totalEmissionsCo2eKg' => 16271.20,
-        'emissionsIntensityPerOrder' => 2.34,
-        'breakdownByMode' => ['air' => 5800.0, 'groundExpress' => 4200.0, 'ltl' => 2450.80],
-        'generatedAt' => (new DateTimeImmutable())->format(DATE_ATOM)
-    ]);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\SidecarIntelligenceController())->emissionsReport(tenantId());
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
@@ -3209,104 +3196,89 @@ if ($method === 'POST' && $uri === '/api/accounting/tenant-config') {
     exit;
 }
 
-// ── Cycle Count Routes (moved before Fallback) ────────────────────────────────
+// ── Cycle Count Routes (DB-backed) ────────────────────────────────────────────
 if ($method === 'GET' && ($uri === '/api/cycle-count' || $uri === '/api/cycle-counts')) {
     requireAuth();
-    $ccFile = sys_get_temp_dir() . '/php_cycle_counts.json';
-    $all = file_exists($ccFile) ? (json_decode(file_get_contents($ccFile), true) ?: []) : [];
-    $t = tenantId();
-    $mine = array_values(array_filter($all, fn($c) => ($c['tenantId'] ?? '') === $t));
-    http_response_code(200);
-    echo json_encode($mine);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->list(tenantId());
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
 if ($method === 'POST' && ($uri === '/api/cycle-count/start' || $uri === '/api/cycle-counts/start')) {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $record = [
-        'id' => \Ramsey\Uuid\Uuid::uuid4()->toString(),
-        'tenantId' => $input['tenantId'] ?? tenantId(),
-        'name' => $input['name'] ?? 'Cycle Count',
-        'status' => 'PENDING',
-        'isBlindCount' => (bool)($input['isBlindCount'] ?? false),
-        'createdAt' => (new DateTimeImmutable())->format(DATE_ATOM),
-    ];
-    $ccFile = sys_get_temp_dir() . '/php_cycle_counts.json';
-    $all = file_exists($ccFile) ? (json_decode(file_get_contents($ccFile), true) ?: []) : [];
-    $all[] = $record;
-    file_put_contents($ccFile, json_encode($all));
-    http_response_code(201);
-    echo json_encode($record);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->start(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
 if ($method === 'POST' && ($uri === '/api/cycle-count/submit' || $uri === '/api/cycle-counts/submit')) {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $lines = is_array($input['countedLines'] ?? null) ? $input['countedLines'] : [];
-    $t = tenantId();
-    foreach ($lines as $line) {
-        $sku = $line['sku'] ?? '';
-        $counted = isset($line['countedQuantity']) ? (int)$line['countedQuantity'] : null;
-        $loc = $line['locationId'] ?? 'default';
-        if ($sku !== '' && $counted !== null) {
-            try {
-                $prod = $capsule->getConnection()->table('products')
-                    ->where('sku', $sku)
-                    ->whereIn('tenant_id', [$t, 'system'])
-                    ->first();
-                if ($prod) {
-                    $capsule->getConnection()->table('product_locations')
-                        ->where('product_id', $prod->id)
-                        ->where('location_id', $loc)
-                        ->update(['stock_quantity' => $counted]);
-                    \InventoryApp\Infrastructure\ConformanceHelper::invalidateCache($t, $sku);
-                    \InventoryApp\Infrastructure\ConformanceHelper::bumpVersion($t, $sku, $loc);
-                }
-            } catch (\Throwable $e) {}
-        }
-    }
-    $ccFile = sys_get_temp_dir() . '/php_cycle_counts.json';
-    $all = file_exists($ccFile) ? (json_decode(file_get_contents($ccFile), true) ?: []) : [];
-    foreach ($all as &$c) {
-        if (($c['id'] ?? '') === ($input['id'] ?? '')) {
-            $c['status'] = 'COMPLETED';
-        }
-    }
-    file_put_contents($ccFile, json_encode($all));
-    http_response_code(200);
-    echo json_encode(['id' => $input['id'] ?? null, 'status' => 'COMPLETED']);
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->submit(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+// ── Phase 15-19 Routes (Aging, Intercompany, Billing, Yield, Labor) ───────────
+if (($method === 'POST' && $uri === '/api/aging/analyze') || ($method === 'GET' && preg_match('#^/api/aging/report/([^/]+)$#', $uri, $m))) {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $t = isset($m[1]) ? $m[1] : tenantId();
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->analyzeAging($t, $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && $uri === '/api/intercompany/consolidate') {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->consolidatedIntercompany(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && $uri === '/api/billing/evaluate-overages') {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->evaluateBillingOverages(tenantId(), $input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && $uri === '/api/yield/recommend-markdown') {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->recommendMarkdown($input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && $uri === '/api/labor/kpi') {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->calculateLaborKpi($input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if ($method === 'POST' && $uri === '/api/labor/predict-staffing') {
+    requireAuth();
+    $input = json_decode(file_get_contents('php://input'), true) ?: [];
+    $res = (new \InventoryApp\Infrastructure\Http\Controllers\Phase15To19Controller())->predictStaffing($input);
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
     exit;
 }
 
 // ── Fallback ──────────────────────────────────────────────────────────────────
 http_response_code(200);
 echo json_encode(['message' => 'DDD Inventory API is running', 'uri' => $uri]);
-
-
-
-// --- Item 15: Operational Depth ---
-
-// ── Route: POST /api/cycle-count/start ───────────────────────────────────────
-if ($method === 'POST' && $uri === '/api/cycle-count/start') {
-    requireAuth();
-    // Simulate Request and Response
-    $request = new \Nyholm\Psr7\ServerRequest('POST', '/api/cycle-count/start');
-    $response = new \Nyholm\Psr7\Response();
-    $response = (new \App\Infrastructure\Http\Controllers\CycleCountController())->start($request, $response);
-    http_response_code($response->getStatusCode());
-    echo $response->getBody()->__toString();
-    exit;
-}
-
-// ── Route: GET /api/supplier/asn ───────────────────────────────────────
-if ($method === 'GET' && $uri === '/api/supplier/asn') {
-    requireAuth();
-    $request = new \Nyholm\Psr7\ServerRequest('GET', '/api/supplier/asn');
-    $response = new \Nyholm\Psr7\Response();
-    $response = (new \App\Infrastructure\Http\Controllers\SupplierPortalController())->listASNs($request, $response);
-    http_response_code($response->getStatusCode());
-    echo $response->getBody()->__toString();
-    exit;
-}

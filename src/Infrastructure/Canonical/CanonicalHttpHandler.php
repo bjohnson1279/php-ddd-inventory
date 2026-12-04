@@ -297,6 +297,187 @@ class CanonicalHttpHandler
             ];
         }
 
+        // ------------------------------------------------------------------
+        // Migration 0004 Extended Feature Stores
+        // ------------------------------------------------------------------
+
+        if ($method === 'POST' && $subPath === '/periods') {
+            $p = $runtime->extendedFeatures->createAccountingPeriod(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['name'],
+                (string)$body['startDate'],
+                (string)$body['endDate']
+            );
+            return ['status' => 200, 'body' => $p];
+        }
+
+        if ($method === 'POST' && preg_match('#^/periods/([^/]+)/close$#', $subPath, $m)) {
+            $p = $runtime->extendedFeatures->closeAccountingPeriod($tenantId, urldecode($m[1]), (string)$body['closedBy']);
+            return $p === null ? ['status' => 404, 'body' => ['error' => 'Accounting period not found']] : ['status' => 200, 'body' => $p];
+        }
+
+        if ($method === 'GET' && preg_match('#^/periods/([^/]+)$#', $subPath, $m)) {
+            $p = $runtime->extendedFeatures->getAccountingPeriod($tenantId, urldecode($m[1]));
+            return $p === null ? ['status' => 404, 'body' => ['error' => 'Accounting period not found']] : ['status' => 200, 'body' => $p];
+        }
+
+        if ($method === 'POST' && $subPath === '/cost-layers') {
+            $layer = $runtime->extendedFeatures->addCostLayer(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['variantId'],
+                (string)$body['locationId'],
+                $body['quantity'],
+                (int)$body['unitCostCents'],
+                (string)($body['currency'] ?? 'USD'),
+                (string)($body['method'] ?? 'FIFO'),
+                isset($body['sourceMovementId']) ? (string)$body['sourceMovementId'] : null
+            );
+            return ['status' => 200, 'body' => $layer];
+        }
+
+        if ($method === 'POST' && $subPath === '/cost-layers/consume') {
+            try {
+                $res = $runtime->extendedFeatures->consumeCostLayers(
+                    $tenantId,
+                    (string)$body['variantId'],
+                    (string)$body['locationId'],
+                    $body['quantity'],
+                    (string)($body['method'] ?? 'FIFO')
+                );
+                return ['status' => 200, 'body' => $res];
+            } catch (InsufficientCostLayersException $e) {
+                return ['status' => 409, 'body' => ['error' => $e->getMessage()]];
+            }
+        }
+
+        if ($method === 'POST' && $subPath === '/lots') {
+            $lot = $runtime->extendedFeatures->upsertLot(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['variantId'],
+                (string)$body['locationId'],
+                (string)$body['lotNumber'],
+                $body['quantity'],
+                (string)($body['status'] ?? 'ACTIVE'),
+                isset($body['manufacturedAt']) ? (string)$body['manufacturedAt'] : null,
+                isset($body['expiresAt']) ? (string)$body['expiresAt'] : null
+            );
+            return ['status' => 200, 'body' => $lot];
+        }
+
+        if ($method === 'POST' && $subPath === '/serials') {
+            $sn = $runtime->extendedFeatures->registerSerial(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['variantId'],
+                (string)$body['serialNumber'],
+                isset($body['locationId']) ? (string)$body['locationId'] : null,
+                isset($body['lotId']) ? (string)$body['lotId'] : null,
+                (string)($body['status'] ?? 'AVAILABLE'),
+                isset($body['unitCostCents']) ? (int)$body['unitCostCents'] : null,
+                isset($body['currency']) ? (string)$body['currency'] : null
+            );
+            return ['status' => 200, 'body' => $sn];
+        }
+
+        if ($method === 'GET' && preg_match('#^/serials/([^/]+)$#', $subPath, $m)) {
+            $sn = $runtime->extendedFeatures->getSerialByNumber($tenantId, urldecode($m[1]));
+            return $sn === null ? ['status' => 404, 'body' => ['error' => 'Serial number not found']] : ['status' => 200, 'body' => $sn];
+        }
+
+        if ($method === 'POST' && $subPath === '/kits/components') {
+            $comp = $runtime->extendedFeatures->setKitComponent(
+                $tenantId,
+                (string)$body['kitVariantId'],
+                (string)$body['componentVariantId'],
+                $body['quantity']
+            );
+            return ['status' => 200, 'body' => $comp];
+        }
+
+        if ($method === 'GET' && preg_match('#^/kits/([^/]+)/components$#', $subPath, $m)) {
+            return ['status' => 200, 'body' => $runtime->extendedFeatures->listKitComponents($tenantId, urldecode($m[1]))];
+        }
+
+        if ($method === 'POST' && $subPath === '/suppliers') {
+            $sup = $runtime->extendedFeatures->upsertSupplier(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['code'],
+                (string)$body['name'],
+                isset($body['email']) ? (string)$body['email'] : null,
+                (string)($body['currency'] ?? 'USD'),
+                isset($body['active']) ? (bool)$body['active'] : true
+            );
+            return ['status' => 200, 'body' => $sup];
+        }
+
+        if ($method === 'POST' && $subPath === '/purchase-orders') {
+            $po = $runtime->extendedFeatures->createPurchaseOrder(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['supplierId'],
+                (string)$body['locationId'],
+                (string)$body['poNumber'],
+                (string)($body['currency'] ?? 'USD'),
+                (array)($body['lines'] ?? []),
+                (string)($body['status'] ?? 'SUBMITTED')
+            );
+            return ['status' => 200, 'body' => $po];
+        }
+
+        if ($method === 'POST' && preg_match('#^/purchase-orders/([^/]+)/receive$#', $subPath, $m)) {
+            try {
+                $po = $runtime->extendedFeatures->receivePurchaseOrderLine(
+                    $tenantId,
+                    urldecode($m[1]),
+                    (string)$body['variantId'],
+                    $body['quantity']
+                );
+                return ['status' => 200, 'body' => $po];
+            } catch (ExtendedEntityNotFoundException $e) {
+                return ['status' => 404, 'body' => ['error' => $e->getMessage()]];
+            }
+        }
+
+        if ($method === 'GET' && preg_match('#^/purchase-orders/([^/]+)$#', $subPath, $m)) {
+            $po = $runtime->extendedFeatures->getPurchaseOrder($tenantId, urldecode($m[1]));
+            return $po === null ? ['status' => 404, 'body' => ['error' => 'Purchase order not found']] : ['status' => 200, 'body' => $po];
+        }
+
+        if ($method === 'POST' && $subPath === '/transfers') {
+            $tr = $runtime->extendedFeatures->createTransfer(
+                $tenantId,
+                (string)$body['id'],
+                (string)$body['fromLocationId'],
+                (string)$body['toLocationId'],
+                (array)($body['lines'] ?? []),
+                (string)($body['status'] ?? 'IN_TRANSIT')
+            );
+            return ['status' => 200, 'body' => $tr];
+        }
+
+        if ($method === 'POST' && preg_match('#^/transfers/([^/]+)/receive$#', $subPath, $m)) {
+            try {
+                $tr = $runtime->extendedFeatures->receiveTransferLine(
+                    $tenantId,
+                    urldecode($m[1]),
+                    (string)$body['variantId'],
+                    $body['quantity']
+                );
+                return ['status' => 200, 'body' => $tr];
+            } catch (ExtendedEntityNotFoundException $e) {
+                return ['status' => 404, 'body' => ['error' => $e->getMessage()]];
+            }
+        }
+
+        if ($method === 'GET' && preg_match('#^/transfers/([^/]+)$#', $subPath, $m)) {
+            $tr = $runtime->extendedFeatures->getTransfer($tenantId, urldecode($m[1]));
+            return $tr === null ? ['status' => 404, 'body' => ['error' => 'Transfer not found']] : ['status' => 200, 'body' => $tr];
+        }
+
         return ['status' => 404, 'body' => ['error' => 'Canonical route not found']];
     }
 }

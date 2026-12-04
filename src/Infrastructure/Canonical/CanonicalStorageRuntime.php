@@ -17,6 +17,7 @@ class CanonicalStorageRuntime
     public CanonicalCatalogStockRepository $catalogStock;
     public CanonicalJournalsOutboxRepository $journalsOutbox;
     public CanonicalIdentityRepository $identity;
+    public CanonicalExtendedFeaturesRepository $extendedFeatures;
 
     public function __construct(PDO $pdo, string $schema = 'inventory')
     {
@@ -24,6 +25,7 @@ class CanonicalStorageRuntime
         $this->catalogStock = new CanonicalCatalogStockRepository($pdo, $schema);
         $this->journalsOutbox = new CanonicalJournalsOutboxRepository($pdo, $schema);
         $this->identity = new CanonicalIdentityRepository($pdo, $schema);
+        $this->extendedFeatures = new CanonicalExtendedFeaturesRepository($pdo, $schema);
     }
 
     public static function loadConfig(?array $env = null): array

@@ -42,10 +42,17 @@ $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../');
 $dotenv->safeLoad();
 
 // ── Eloquent (Capsule) ────────────────────────────────────────────────────────
+$storageMode = strtolower(trim((string)(getenv('STORAGE_MODE') ?: 'legacy')));
 $capsule = new Capsule;
 $driver = getenv('DB_CONNECTION') ?: 'pgsql';
 
-if ($driver === 'sqlite') {
+if ($storageMode === 'canonical' && (getenv('DB_PASSWORD') === false || getenv('DB_PASSWORD') === '')) {
+    $capsule->addConnection([
+        'driver'   => 'sqlite',
+        'database' => ':memory:',
+        'prefix'   => '',
+    ]);
+} elseif ($driver === 'sqlite' && $storageMode !== 'canonical') {
     $dbPath = getenv('DB_DATABASE') ?: 'storage/data/test.sqlite';
     if ($dbPath !== ':memory:' && !str_starts_with($dbPath, '/') && !str_contains($dbPath, ':')) {
         $dbPath = __DIR__ . '/../' . $dbPath;
@@ -72,7 +79,7 @@ $capsule->setAsGlobal();
 $capsule->bootEloquent();
 ServiceContainer::getInstance()->instance(Capsule::class, $capsule);
 
-if ($driver === 'sqlite') {
+if ($driver === 'sqlite' && $storageMode !== 'canonical') {
     require_once __DIR__ . '/../src/Infrastructure/Persistence/sqlite_setup.php';
     $conn = $capsule->getConnection();
     \InventoryApp\Infrastructure\Persistence\SqliteSetup::createSchema($conn);
@@ -84,17 +91,19 @@ if ($driver === 'sqlite') {
     ]);
 }
 
-try {
-    $capsule->getConnection()->table('locations')->insertOrIgnore([
-        ['id' => 'default', 'name' => 'Default Location', 'type' => 'WAREHOUSE']
-    ]);
-    $capsule->getConnection()->table('roles')->insertOrIgnore([
-        ['id' => 'admin',   'name' => 'Administrator'],
-        ['id' => 'manager', 'name' => 'Manager'],
-        ['id' => 'staff',   'name' => 'Staff']
-    ]);
-} catch (\Throwable $e) {
-    // Ignore if table does not exist yet
+if ($storageMode !== 'canonical') {
+    try {
+        $capsule->getConnection()->table('locations')->insertOrIgnore([
+            ['id' => 'default', 'name' => 'Default Location', 'type' => 'WAREHOUSE']
+        ]);
+        $capsule->getConnection()->table('roles')->insertOrIgnore([
+            ['id' => 'admin',   'name' => 'Administrator'],
+            ['id' => 'manager', 'name' => 'Manager'],
+            ['id' => 'staff',   'name' => 'Staff']
+        ]);
+    } catch (\Throwable $e) {
+        // Ignore if table does not exist yet
+    }
 }
 
 // ── Event listeners ──────────────────────────────────────────────────────────
@@ -186,9 +195,27 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; object-s
 header('Content-Type: application/json');
 
 if ($uri === '/api/health' || $uri === '/health') {
+    $storageCfg = \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::loadConfig();
     http_response_code(200);
-    echo json_encode(['status' => 'ok', 'timestamp' => date('c')]);
+    echo json_encode([
+        'status' => 'ok',
+        'storageMode' => $storageCfg['storageMode'],
+        'canonicalSchema' => $storageCfg['isCanonical'] ? $storageCfg['schema'] : null,
+        'timestamp' => date('c'),
+    ]);
     exit;
+}
+
+if (str_starts_with($uri, '/api/v1/canonical/')) {
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $rawBody = file_get_contents('php://input');
+    $decodedBody = is_string($rawBody) && $rawBody !== '' ? (json_decode($rawBody, true) ?: []) : [];
+    $res = \InventoryApp\Infrastructure\Canonical\CanonicalHttpHandler::handle($method, $uri, $headers, $decodedBody);
+    if ($res !== null) {
+        http_response_code((int)$res['status']);
+        echo json_encode($res['body']);
+        exit;
+    }
 }
 
 // ── Route: POST /api/cv/analyze ──────────────────────────────────────────────

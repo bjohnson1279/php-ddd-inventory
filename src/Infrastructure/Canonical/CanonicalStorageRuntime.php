@@ -38,7 +38,10 @@ class CanonicalStorageRuntime
             return $val === false ? '' : (string)$val;
         };
 
-        $rawMode = strtolower(trim($get('STORAGE_MODE') ?: 'legacy'));
+        $dbUrl = trim($get('CANONICAL_DATABASE_URL') ?: $get('DATABASE_URL'));
+        $explicitMode = strtolower(trim($get('STORAGE_MODE')));
+        $isPostgresDsn = $dbUrl !== '' && preg_match('/^postgres(?:ql)?(?:\+[a-z0-9_]+)?:\/\//i', $dbUrl) === 1;
+        $rawMode = $explicitMode !== '' ? $explicitMode : ($isPostgresDsn ? 'canonical' : 'legacy');
         if (!in_array($rawMode, self::VALID_MODES, true)) {
             throw new InvalidArgumentException("Unsupported STORAGE_MODE: {$rawMode} (expected 'legacy' or 'canonical')");
         }
@@ -48,7 +51,6 @@ class CanonicalStorageRuntime
             throw new InvalidArgumentException("Invalid CANONICAL_SCHEMA: {$schema}");
         }
 
-        $dbUrl = trim($get('CANONICAL_DATABASE_URL') ?: $get('DATABASE_URL'));
         if ($rawMode === 'canonical' && $dbUrl === '') {
             throw new InvalidArgumentException('CANONICAL_DATABASE_URL (or DATABASE_URL) is required when STORAGE_MODE=canonical');
         }

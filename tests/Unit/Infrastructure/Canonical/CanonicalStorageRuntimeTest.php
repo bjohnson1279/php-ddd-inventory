@@ -21,6 +21,16 @@ class CanonicalStorageRuntimeTest extends TestCase
         $this->assertFalse($def['isCanonical']);
         $this->assertSame('inventory', $def['schema']);
 
+        $defPg = CanonicalStorageRuntime::loadConfig(['DATABASE_URL' => 'postgresql://u:p@localhost:5432/db']);
+        $this->assertSame('canonical', $defPg['storageMode']);
+        $this->assertTrue($defPg['isCanonical']);
+
+        $explicitLegacy = CanonicalStorageRuntime::loadConfig([
+            'STORAGE_MODE' => 'legacy',
+            'DATABASE_URL' => 'postgresql://u:p@localhost:5432/db',
+        ]);
+        $this->assertSame('legacy', $explicitLegacy['storageMode']);
+
         try {
             CanonicalStorageRuntime::loadConfig(['STORAGE_MODE' => 'invalid']);
             $this->fail('Expected InvalidArgumentException');

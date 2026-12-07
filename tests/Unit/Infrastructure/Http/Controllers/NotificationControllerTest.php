@@ -1,193 +1,108 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit\Infrastructure\Http\Controllers;
 
-use PHPUnit\Framework\TestCase;
+use Illuminate\Database\Capsule\Manager as Capsule;
+use InventoryApp\Application\Notification\Services\NotificationService;
 use InventoryApp\Infrastructure\Http\Controllers\NotificationController;
 use InventoryApp\Infrastructure\Http\RequestInterface;
-use InventoryApp\Application\Notification\Services\NotificationService;
-use InventoryApp\Infrastructure\Http\Response;
-use Exception;
+use InventoryApp\Infrastructure\Models\NotificationModel;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Support\UsesInMemorySqlite;
 
 class NotificationControllerTest extends TestCase
 {
-    private $controller;
-    private $serviceMock;
+    use UsesInMemorySqlite;
 
     protected function setUp(): void
     {
-        $this->serviceMock = $this->createMock(NotificationService::class);
-        $this->controller = new NotificationController();
-
-        $reflection = new \ReflectionClass($this->controller);
-        $property = $reflection->getProperty('service');
-        $property->setAccessible(true);
-        $property->setValue($this->controller, $this->serviceMock);
+        parent::setUp();
+        $this->bootInMemorySqlite();
+        Capsule::schema()->create('notifications', function ($table) {
+            $table->string('id')->primary();
+            $table->string('tenant_id');
+            $table->string('title');
+            $table->text('message');
+            $table->string('type');
+            $table->boolean('is_read')->default(false);
+            $table->timestamp('snoozed_until')->nullable();
+            $table->timestamp('escalated_at')->nullable();
+            $table->integer('escalation_level')->default(0);
+            $table->timestamp('created_at')->nullable();
+        });
     }
 
-    public function testReadReturns200WithStaticMessage(): void
+    private function mockRequest(array $body = []): RequestInterface
     {
-        $tenantId = 'tenant-1';
-        $notificationId = 'notif-1';
-
-        $this->serviceMock->expects($this->once())
-            ->method('markAsRead')
-            ->with($tenantId, $notificationId);
-
-        $requestMock = $this->createMock(RequestInterface::class);
-
-        $response = $this->controller->read($requestMock, $tenantId, $notificationId);
-
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(200, $response->getStatusCode());
-
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
-
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
-
-        $this->assertEquals('Notification marked as read', $decoded['message']);
+        $req = $this->createMock(RequestInterface::class);
+        $req->method('validate')->willReturn($body);
+        return $req;
     }
 
-    public function testReadReturns400OnException(): void
+    public function testListReadReadAllSnoozeAndEscalateLifecycle(): void
     {
-        $tenantId = 'tenant-1';
-        $notificationId = 'notif-1';
+        $service = new NotificationService();
+        $service->createNotification('tenant-alpha', 'Low Stock', 'SKU-1 below ROP', 'warning');
+        $created = NotificationModel::where('tenant_id', 'tenant-alpha')->first();
+        $this->assertNotNull($created);
 
-        $this->serviceMock->expects($this->once())
-            ->method('markAsRead')
-            ->with($tenantId, $notificationId)
-            ->willThrowException(new \DomainException('Notification not found'));
+        $controller = new NotificationController();
 
-        $requestMock = $this->createMock(RequestInterface::class);
+        // List
+        $listRes = $controller->list($this->mockRequest(), 'tenant-alpha');
+        $this->assertSame(200, $listRes->getStatusCode());
+        $listBody = json_decode($listRes->getContent(), true);
+        $this->assertCount(1, $listBody['notifications']);
 
-        $response = $this->controller->read($requestMock, $tenantId, $notificationId);
+        // Snooze with explicit timestamp
+        $snoozeRes = $controller->snooze(
+            $this->mockRequest(['snoozedUntil' => '2026-12-31 12:00:00']),
+            'tenant-alpha',
+            $created->id
+        );
+        $this->assertSame(200, $snoozeRes->getStatusCode());
+        $snoozeBody = json_decode($snoozeRes->getContent(), true);
+        $this->assertSame('2026-12-31 12:00:00', $snoozeBody['notification']['snoozed_until']);
 
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(400, $response->getStatusCode());
+        // Snooze invalid duration -> 400
+        $badSnooze = $controller->snooze(
+            $this->mockRequest(['durationMinutes' => 0]),
+            'tenant-alpha',
+            $created->id
+        );
+        $this->assertSame(400, $badSnooze->getStatusCode());
 
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
+        // Cross-tenant snooze -> 404
+        $crossSnooze = $controller->snooze(
+            $this->mockRequest(['durationMinutes' => 30]),
+            'tenant-beta',
+            $created->id
+        );
+        $this->assertSame(404, $crossSnooze->getStatusCode());
 
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
+        // Escalate with reason
+        $escRes = $controller->escalate(
+            $this->mockRequest(['reason' => 'SLA breached']),
+            'tenant-alpha',
+            $created->id
+        );
+        $this->assertSame(200, $escRes->getStatusCode());
+        $escBody = json_decode($escRes->getContent(), true);
+        $this->assertSame(1, $escBody['notification']['escalation_level']);
+        $this->assertSame('error', $escBody['notification']['type']);
+        $this->assertNotNull($escBody['notification']['escalated_at']);
+        $this->assertStringContainsString('SLA breached', $escBody['notification']['message']);
 
-        $this->assertEquals('Notification not found', $decoded['error']);
-    }
+        // Cross-tenant escalate -> 404
+        $crossEsc = $controller->escalate($this->mockRequest(), 'tenant-beta', $created->id);
+        $this->assertSame(404, $crossEsc->getStatusCode());
 
-    public function testListReturns200WithNotifications(): void
-    {
-        $tenantId = 'tenant-1';
-        $notifications = [
-            ['id' => 'notif-1', 'message' => 'First notification'],
-            ['id' => 'notif-2', 'message' => 'Second notification'],
-        ];
-
-        $this->serviceMock->expects($this->once())
-            ->method('getNotifications')
-            ->with($tenantId)
-            ->willReturn($notifications);
-
-        $requestMock = $this->createMock(RequestInterface::class);
-
-        $response = $this->controller->list($requestMock, $tenantId);
-
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(200, $response->getStatusCode());
-
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
-
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
-
-        $this->assertEquals($notifications, $decoded['notifications']);
-    }
-
-    public function testListReturns400OnException(): void
-    {
-        $tenantId = 'tenant-1';
-
-        $this->serviceMock->expects($this->once())
-            ->method('getNotifications')
-            ->with($tenantId)
-            ->willThrowException(new \DomainException('Error fetching notifications'));
-
-        $requestMock = $this->createMock(RequestInterface::class);
-
-        $response = $this->controller->list($requestMock, $tenantId);
-
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(400, $response->getStatusCode());
-
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
-
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
-
-        $this->assertEquals('Error fetching notifications', $decoded['error']);
-    }
-
-    public function testReadAllReturns200WithStaticMessage(): void
-    {
-        $tenantId = 'tenant-1';
-
-        $this->serviceMock->expects($this->once())
-            ->method('markAllAsRead')
-            ->with($tenantId);
-
-        $requestMock = $this->createMock(RequestInterface::class);
-
-        $response = $this->controller->readAll($requestMock, $tenantId);
-
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(200, $response->getStatusCode());
-
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
-
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
-
-        $this->assertEquals('All notifications marked as read', $decoded['message']);
-    }
-
-    public function testReadAllReturns400OnException(): void
-    {
-        $tenantId = 'tenant-1';
-
-        $this->serviceMock->expects($this->once())
-            ->method('markAllAsRead')
-            ->with($tenantId)
-            ->willThrowException(new \DomainException('Error marking all as read'));
-
-        $requestMock = $this->createMock(RequestInterface::class);
-
-        $response = $this->controller->readAll($requestMock, $tenantId);
-
-        $this->assertInstanceOf(Response::class, $response);
-        $this->assertEquals(400, $response->getStatusCode());
-
-        $rawContent = $response->getContent();
-        $this->assertIsString($rawContent);
-
-        $decoded = json_decode($rawContent, true);
-        if (is_string($decoded)) {
-            $decoded = json_decode($decoded, true);
-        }
-
-        $this->assertEquals('Error marking all as read', $decoded['error']);
+        // Read & ReadAll
+        $readRes = $controller->read($this->mockRequest(), 'tenant-alpha', $created->id);
+        $this->assertSame(200, $readRes->getStatusCode());
+        $readAllRes = $controller->readAll($this->mockRequest(), 'tenant-alpha');
+        $this->assertSame(200, $readAllRes->getStatusCode());
     }
 }

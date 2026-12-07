@@ -550,6 +550,26 @@ if ($method === 'POST' && preg_match('#^/api/notifications/([^/]+)/read$#', $uri
     exit;
 }
 
+// ── Route: POST /api/notifications/{id}/snooze ────────────────────────────────
+if ($method === 'POST' && preg_match('#^/api/notifications/([^/]+)/snooze$#', $uri, $m)) {
+    requireAuth();
+    $id = urldecode($m[1]);
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\NotificationController())->snooze($request, tenantId(), $id);
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+
+// ── Route: POST /api/notifications/{id}/escalate ──────────────────────────────
+if ($method === 'POST' && preg_match('#^/api/notifications/([^/]+)/escalate$#', $uri, $m)) {
+    requireAuth();
+    $id = urldecode($m[1]);
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\NotificationController())->escalate($request, tenantId(), $id);
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+
 // ── RFID Ingestion Routes ────────────────────────────────────────────────────
 if ($method === 'GET' && $uri === '/api/rfid/tags') {
     requireAuth();

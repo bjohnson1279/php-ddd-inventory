@@ -18,10 +18,14 @@ class NotificationModel extends Model
         'message',
         'type',
         'is_read',
+        'snoozed_until',
+        'escalated_at',
+        'escalation_level',
         'created_at',
     ];
 
     protected $casts = [
         'is_read' => 'boolean',
+        'escalation_level' => 'integer',
     ];
 }

@@ -570,6 +570,48 @@ if ($method === 'POST' && preg_match('#^/api/notifications/([^/]+)/escalate$#', 
     exit;
 }
 
+// ── Multi-Region CRDT Replication Routes (Roadmap 6.5) ───────────────────────
+if ($method === 'POST' && $uri === '/api/crdt/increment') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\CrdtReplicationController())->increment($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'POST' && $uri === '/api/crdt/decrement') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\CrdtReplicationController())->decrement($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'POST' && $uri === '/api/crdt/merge') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\CrdtReplicationController())->merge($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'GET' && $uri === '/api/crdt/states') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\CrdtReplicationController())->listStates($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'GET' && preg_match('#^/api/crdt/state/([^/]+)/([^/]+)$#', $uri, $m)) {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\CrdtReplicationController())->getState(
+        $request,
+        tenantId(),
+        urldecode($m[1]),
+        urldecode($m[2])
+    );
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+
 // ── RFID Ingestion Routes ────────────────────────────────────────────────────
 if ($method === 'GET' && $uri === '/api/rfid/tags') {
     requireAuth();

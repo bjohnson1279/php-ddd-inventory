@@ -3316,9 +3316,20 @@ if ($method === 'POST' && $uri === '/api/accounting/tenant-config') {
 }
 
 // ── Cycle Count Routes (DB-backed) ────────────────────────────────────────────
+// Tenant comes only from the authenticated token (tenantId()); in canonical mode counts
+// persist to inventory.cycle_counts under forced RLS.
+function cycleCountController(): \InventoryApp\Infrastructure\Http\Controllers\CycleCountController
+{
+    $cfg = \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::loadConfig();
+    $repo = $cfg['isCanonical']
+        ? \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::fromConfig($cfg)->cycleCounts
+        : null;
+    return new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController($repo);
+}
+
 if ($method === 'GET' && ($uri === '/api/cycle-count' || $uri === '/api/cycle-counts')) {
     requireAuth();
-    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->list(tenantId());
+    $res = cycleCountController()->list(tenantId());
     http_response_code($res->getStatusCode());
     echo $res->getContent();
     exit;
@@ -3327,7 +3338,7 @@ if ($method === 'GET' && ($uri === '/api/cycle-count' || $uri === '/api/cycle-co
 if ($method === 'POST' && ($uri === '/api/cycle-count/start' || $uri === '/api/cycle-counts/start')) {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->start(tenantId(), $input);
+    $res = cycleCountController()->start(tenantId(), $input, isset($_SERVER['auth.user_id']) ? (string)$_SERVER['auth.user_id'] : null);
     http_response_code($res->getStatusCode());
     echo $res->getContent();
     exit;
@@ -3336,7 +3347,7 @@ if ($method === 'POST' && ($uri === '/api/cycle-count/start' || $uri === '/api/c
 if ($method === 'POST' && ($uri === '/api/cycle-count/submit' || $uri === '/api/cycle-counts/submit')) {
     requireAuth();
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $res = (new \InventoryApp\Infrastructure\Http\Controllers\CycleCountController())->submit(tenantId(), $input);
+    $res = cycleCountController()->submit(tenantId(), $input);
     http_response_code($res->getStatusCode());
     echo $res->getContent();
     exit;

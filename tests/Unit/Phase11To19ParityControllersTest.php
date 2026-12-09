@@ -74,6 +74,64 @@ class Phase11To19ParityControllersTest extends TestCase
         $this->assertSame('COMPLETED', $listedAfter[0]['status']);
     }
 
+    public function testCycleCountControllerScopesEveryOperationToAuthenticatedTenant(): void
+    {
+        Capsule::schema()->create('products', function (Blueprint $table) {
+            $table->string('id', 64)->primary();
+            $table->string('tenant_id', 64);
+            $table->string('sku', 64);
+        });
+        Capsule::schema()->create('product_locations', function (Blueprint $table) {
+            $table->string('product_id', 64);
+            $table->string('location_id', 64);
+            $table->integer('stock_quantity')->default(0);
+        });
+        Capsule::table('products')->insert([
+            ['id' => 'p-t1', 'tenant_id' => 't1', 'sku' => 'SKU-1'],
+            ['id' => 'p-sys', 'tenant_id' => 'system', 'sku' => 'SKU-SYS'],
+        ]);
+        Capsule::table('product_locations')->insert([
+            ['product_id' => 'p-t1', 'location_id' => 'default', 'stock_quantity' => 5],
+            ['product_id' => 'p-sys', 'location_id' => 'default', 'stock_quantity' => 9],
+        ]);
+        $controller = new CycleCountController();
+
+        // A body tenantId naming another tenant is refused and writes nothing.
+        $spoofed = $controller->start('t1', ['tenantId' => 't2', 'name' => 'Spoof']);
+        $this->assertSame(403, $spoofed->getStatusCode());
+        $this->assertSame([], json_decode($controller->list('t2')->getContent(), true));
+        $this->assertSame([], json_decode($controller->list('t1')->getContent(), true));
+
+        // A matching body tenantId is accepted; the stored tenant is the authenticated one.
+        $started = json_decode($controller->start('t1', ['tenantId' => 't1', 'name' => 'Real'])->getContent(), true);
+        $this->assertSame('t1', $started['tenantId']);
+
+        // Another tenant can neither see nor submit t1's count, and stock is untouched.
+        $this->assertSame([], json_decode($controller->list('t2')->getContent(), true));
+        $crossSubmit = $controller->submit('t2', [
+            'id' => $started['id'],
+            'countedLines' => [['sku' => 'SKU-1', 'countedQuantity' => 0]],
+        ]);
+        $this->assertSame(404, $crossSubmit->getStatusCode());
+        $this->assertSame(5, (int)Capsule::table('product_locations')->where('product_id', 'p-t1')->value('stock_quantity'));
+
+        // Submitting without a count no longer rewrites stock.
+        $this->assertSame(400, $controller->submit('t1', ['countedLines' => [['sku' => 'SKU-1', 'countedQuantity' => 1]]])->getStatusCode());
+        $this->assertSame(5, (int)Capsule::table('product_locations')->where('product_id', 'p-t1')->value('stock_quantity'));
+
+        // A tenant's count cannot rewrite the shared 'system' catalog's stock.
+        $ok = json_decode($controller->submit('t1', [
+            'id' => $started['id'],
+            'countedLines' => [['sku' => 'SKU-SYS', 'countedQuantity' => 0], ['sku' => 'SKU-1', 'countedQuantity' => 7]],
+        ])->getContent(), true);
+        $this->assertSame(1, $ok['updatedSkus']);
+        $this->assertSame(9, (int)Capsule::table('product_locations')->where('product_id', 'p-sys')->value('stock_quantity'));
+        $this->assertSame(7, (int)Capsule::table('product_locations')->where('product_id', 'p-t1')->value('stock_quantity'));
+
+        // A completed count cannot be replayed.
+        $this->assertSame(409, $controller->submit('t1', ['id' => $started['id'], 'countedLines' => []])->getStatusCode());
+    }
+
     public function testSupplierPortalControllerPersistsListsDeliversAndValidates(): void
     {
         $controller = new SupplierPortalController();

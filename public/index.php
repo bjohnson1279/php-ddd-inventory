@@ -612,6 +612,36 @@ if ($method === 'GET' && preg_match('#^/api/crdt/state/([^/]+)/([^/]+)$#', $uri,
     exit;
 }
 
+// ── Autonomous Inventory Management Routes (Roadmap 6.6) ─────────────────────
+if ($method === 'POST' && $uri === '/api/autonomous/run') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\AutonomousController())->run($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'GET' && $uri === '/api/autonomous/logs') {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\AutonomousController())->listLogs($request, tenantId());
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'POST' && preg_match('#^/api/autonomous/logs/([^/]+)/approve$#', $uri, $m)) {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\AutonomousController())->approve($request, tenantId(), urldecode($m[1]));
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+if ($method === 'POST' && preg_match('#^/api/autonomous/logs/([^/]+)/reject$#', $uri, $m)) {
+    requireAuth();
+    $response = (new \InventoryApp\Infrastructure\Http\Controllers\AutonomousController())->reject($request, tenantId(), urldecode($m[1]));
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+
 // ── RFID Ingestion Routes ────────────────────────────────────────────────────
 if ($method === 'GET' && $uri === '/api/rfid/tags') {
     requireAuth();

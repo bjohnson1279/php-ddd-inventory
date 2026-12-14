@@ -206,7 +206,10 @@ class WebhookDeliveryWorker
         echo "Webhook delivery {$delivery->id} failed: " . $e->getMessage() . "\n";
 
         try {
-            $tenantId = $subscription ? $subscription->tenant_id : 'default-tenant';
+            $tenantId = $delivery->tenant_id ?? ($subscription->tenant_id ?? null);
+            if (!$tenantId) {
+                throw new \RuntimeException("Webhook delivery {$delivery->id} has no tenant; failure notification skipped");
+            }
             (new \InventoryApp\Application\Notification\Services\NotificationService())->createNotification(
                 $tenantId,
                 "Webhook Delivery Failed",

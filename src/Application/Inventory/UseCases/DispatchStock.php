@@ -90,7 +90,7 @@ class DispatchStock
             $currentStock = $product->getStockAt($locationId)->getStockQuantity()->getValue();
             $tenantIdVal = $tenantId ?? (method_exists($this->productRepository, 'getTenantId')
                 ? $this->productRepository->getTenantId()
-                : 'default-tenant');
+                : null);
 
             $this->reorderPolicyService->checkPolicy(
                 $sku->getValue(),

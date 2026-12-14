@@ -374,6 +374,13 @@ function requireAuth(?string $resource = null, ?string $action = null, ?RequestA
         exit;
     }
 
+    // A token must carry its tenant. Never fall back to a default/system tenant.
+    if (!is_string($tokenData->tenant_id ?? null) || trim($tokenData->tenant_id) === '') {
+        http_response_code(401);
+        echo json_encode(['error' => 'Token has no tenant']);
+        exit;
+    }
+
     $user = \InventoryApp\Infrastructure\ServiceContainer::userRepo()->findById($tokenData->user_id);
     if ($user) {
         $perms = [];

@@ -397,6 +397,13 @@ function requireAuth(?string $resource = null, ?string $action = null, ?RequestA
     $_SERVER['auth.tenant_id'] = $tokenData->tenant_id;
     $permissions = $tokenData->permissions ?? [];
     $_SERVER['auth.permissions'] = $permissions;
+    // Role names and ids of the token's user, for checks such as an approval step's approverRoles.
+    $authRoles = [];
+    foreach ($user?->getRoles() ?? [] as $role) {
+        $authRoles[] = $role->getName();
+        $authRoles[] = $role->getId();
+    }
+    $_SERVER['auth.roles'] = array_values(array_unique($authRoles));
 
     if ($resource !== null && $action !== null) {
         $reqRes = strtolower($resource);
@@ -3286,7 +3293,8 @@ if (str_starts_with($uri, '/api/approvals') && ($approvalCtl = canonicalApproval
     }
     if ($method === 'POST' && preg_match('#^/api/approvals/([^/]+)/decide$#', $uri, $m)) {
         requireAuth('approval', 'manage', $request);
-        sendApprovalResponse($approvalCtl->decide(tenantId(), $approvalUser(), urldecode($m[1]), $approvalInput));
+        $approvalRoles = is_array($_SERVER['auth.roles'] ?? null) ? $_SERVER['auth.roles'] : [];
+        sendApprovalResponse($approvalCtl->decide(tenantId(), $approvalUser(), $approvalRoles, urldecode($m[1]), $approvalInput));
     }
 }
 

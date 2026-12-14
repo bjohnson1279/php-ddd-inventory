@@ -3231,6 +3231,65 @@ if ($method === 'GET' && $uri === '/api/sustainability/emissions-report') {
 }
 
 // ── Approval Routes ────────────────────────────────────────────────────────────
+// With STORAGE_MODE=canonical set explicitly, approvals persist to inventory.approval_* under
+// forced RLS; tenant and requester/decider come only from the verified token.
+function canonicalApprovalController(): ?\InventoryApp\Infrastructure\Http\Controllers\CanonicalApprovalController
+{
+    if (strtolower(trim((string)getenv('STORAGE_MODE'))) !== 'canonical') {
+        return null;
+    }
+    $cfg = \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::loadConfig();
+    return new \InventoryApp\Infrastructure\Http\Controllers\CanonicalApprovalController(
+        \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::fromConfig($cfg)->approvals
+    );
+}
+
+function sendApprovalResponse(\InventoryApp\Infrastructure\Http\Response $res): void
+{
+    http_response_code($res->getStatusCode());
+    echo $res->getContent();
+    exit;
+}
+
+if (str_starts_with($uri, '/api/approvals') && ($approvalCtl = canonicalApprovalController()) !== null) {
+    $approvalInput = in_array($method, ['POST', 'PUT'], true)
+        ? (json_decode(file_get_contents('php://input'), true) ?: [])
+        : [];
+    $approvalUser = static fn (): ?string => isset($_SERVER['auth.user_id']) ? (string)$_SERVER['auth.user_id'] : null;
+    if ($method === 'GET' && $uri === '/api/approvals/workflows') {
+        requireAuth('approval', 'view', $request);
+        sendApprovalResponse($approvalCtl->listWorkflows(tenantId()));
+    }
+    if ($method === 'POST' && $uri === '/api/approvals/workflows') {
+        requireAuth('approval', 'manage', $request);
+        sendApprovalResponse($approvalCtl->createWorkflow(tenantId(), $approvalUser(), $approvalInput));
+    }
+    if ($method === 'PUT' && preg_match('#^/api/approvals/workflows/([^/]+)$#', $uri, $m)) {
+        requireAuth('approval', 'manage', $request);
+        sendApprovalResponse($approvalCtl->updateWorkflow(tenantId(), urldecode($m[1]), $approvalInput));
+    }
+    if ($method === 'POST' && preg_match('#^/api/approvals/workflows/([^/]+)/toggle$#', $uri, $m)) {
+        requireAuth('approval', 'manage', $request);
+        sendApprovalResponse($approvalCtl->toggleWorkflow(tenantId(), urldecode($m[1])));
+    }
+    if ($method === 'POST' && $uri === '/api/approvals/requests') {
+        requireAuth('approval', 'view', $request);
+        sendApprovalResponse($approvalCtl->openRequest(tenantId(), $approvalUser(), $approvalInput));
+    }
+    if ($method === 'GET' && $uri === '/api/approvals/pending') {
+        requireAuth('approval', 'view', $request);
+        sendApprovalResponse($approvalCtl->listPending(tenantId()));
+    }
+    if ($method === 'GET' && preg_match('#^/api/approvals/([^/]+)$#', $uri, $m)) {
+        requireAuth('approval', 'view', $request);
+        sendApprovalResponse($approvalCtl->getRequest(tenantId(), urldecode($m[1])));
+    }
+    if ($method === 'POST' && preg_match('#^/api/approvals/([^/]+)/decide$#', $uri, $m)) {
+        requireAuth('approval', 'manage', $request);
+        sendApprovalResponse($approvalCtl->decide(tenantId(), $approvalUser(), urldecode($m[1]), $approvalInput));
+    }
+}
+
 if ($method === 'GET' && $uri === '/api/approvals/workflows') {
     requireAuth('approval', 'view', $request);
     $response = ServiceContainer::getInstance()->make(\InventoryApp\Infrastructure\Http\Controllers\ApprovalController::class)->listWorkflows($request);

@@ -175,7 +175,7 @@ class DemandForecaster
                 $sku->getValue(),
                 $locationId->getValue(),
                 $velocity['currentStock'],
-                'default-tenant'
+                null // resolved from the authenticated request; no default tenant
             );
         } catch (\Throwable $e) {
             error_log("Failed to evaluate policy inside demand forecaster: " . $e->getMessage());

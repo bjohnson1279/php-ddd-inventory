@@ -59,12 +59,16 @@ class ReceivingService
         return $scan;
     }
 
-    public function approveInboundScan(string $scanId): InboundScan
+    public function approveInboundScan(string $tenantId, string $scanId): InboundScan
     {
-        // Mock fetch from DB
+        if (trim($tenantId) === '') {
+            throw new \InvalidArgumentException('Tenant is required to approve an inbound scan.');
+        }
+
+        // Mock fetch from DB, scoped to the caller's tenant (never a default tenant)
         $scan = new InboundScan(
             $scanId,
-            'tenant-1',
+            $tenantId,
             null,
             's3://mock-bucket/inbound/' . $scanId . '.jpg',
             new Dimensions(10.0, 10.0, 10.0),

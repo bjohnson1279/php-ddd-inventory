@@ -121,4 +121,59 @@ class ReorderPolicyServiceTest extends TestCase
         $this->assertEquals('SKU-123', $results[0]['sku']);
         $this->assertEquals(25, $results[0]['reorderPoint']);
     }
+
+    private function policyBelowReorderPoint(): ReorderPolicy
+    {
+        $policy = new ReorderPolicy('p-1', new SKU('SKU-1'), 'loc-1', 5, 20, 2);
+        $this->reorderPolicyRepoMock->method('findBySkuAndLocation')->willReturn($policy);
+        return $policy;
+    }
+
+    public function testCheckPolicyWritesTheDraftPoToTheGivenTenant(): void
+    {
+        $this->policyBelowReorderPoint();
+        $this->poRepoMock->method('findActiveByTenant')->with('tenant-42')->willReturn([]);
+        $this->poRepoMock->expects($this->once())->method('save')
+            ->with($this->callback(fn ($po) => $po->tenantId === 'tenant-42'));
+
+        $this->service->checkPolicy('SKU-1', 'loc-1', 1, 'tenant-42');
+    }
+
+    public function testCheckPolicyFallsBackToTheAuthenticatedTenantNotADefault(): void
+    {
+        $this->policyBelowReorderPoint();
+        $saved = $_SERVER['auth.tenant_id'] ?? null;
+        $_SERVER['auth.tenant_id'] = 'tenant-from-token';
+        try {
+            $this->poRepoMock->method('findActiveByTenant')->with('tenant-from-token')->willReturn([]);
+            $this->poRepoMock->expects($this->once())->method('save')
+                ->with($this->callback(fn ($po) => $po->tenantId === 'tenant-from-token'));
+
+            $this->service->checkPolicy('SKU-1', 'loc-1', 1);
+        } finally {
+            if ($saved === null) {
+                unset($_SERVER['auth.tenant_id']);
+            } else {
+                $_SERVER['auth.tenant_id'] = $saved;
+            }
+        }
+    }
+
+    public function testCheckPolicyWritesNoDraftPoWithoutATenant(): void
+    {
+        $this->policyBelowReorderPoint();
+        $saved = $_SERVER['auth.tenant_id'] ?? null;
+        unset($_SERVER['auth.tenant_id']);
+        try {
+            $this->eventDispatcherMock->expects($this->once())->method('dispatch');
+            $this->poRepoMock->expects($this->never())->method('findActiveByTenant');
+            $this->poRepoMock->expects($this->never())->method('save');
+
+            $this->service->checkPolicy('SKU-1', 'loc-1', 1);
+        } finally {
+            if ($saved !== null) {
+                $_SERVER['auth.tenant_id'] = $saved;
+            }
+        }
+    }
 }

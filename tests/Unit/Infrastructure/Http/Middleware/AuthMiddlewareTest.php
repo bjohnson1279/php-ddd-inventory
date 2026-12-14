@@ -68,4 +68,39 @@ class AuthMiddlewareTest extends TestCase
 
         $this->assertTrue($called);
     }
+
+    /**
+     * @dataProvider tenantlessTokenProvider
+     */
+    public function testTokenWithoutTenantIsRejectedWith401(object $tokenData): void
+    {
+        $request = $this->getMockBuilder(\stdClass::class)
+            ->addMethods(['header', 'merge'])
+            ->getMock();
+        $request->method('header')->willReturn('Bearer tenantless-token');
+        $request->expects($this->never())->method('merge');
+
+        $this->tokenService->method('validate')->with('tenantless-token')->willReturn($tokenData);
+
+        $called = false;
+        $response = $this->middleware->handle($request, function () use (&$called) {
+            $called = true;
+            return 'OK';
+        });
+
+        $this->assertFalse($called, 'A tenantless token must never reach the controller');
+        $this->assertInstanceOf(Response::class, $response);
+        $this->assertEquals(401, $response->getStatusCode());
+        $this->assertStringContainsString('no tenant', $response->getContent());
+    }
+
+    public static function tenantlessTokenProvider(): array
+    {
+        return [
+            'missing tenant_id' => [(object) ['user_id' => 'u1']],
+            'null tenant_id'    => [(object) ['user_id' => 'u1', 'tenant_id' => null]],
+            'empty tenant_id'   => [(object) ['user_id' => 'u1', 'tenant_id' => '']],
+            'blank tenant_id'   => [(object) ['user_id' => 'u1', 'tenant_id' => '   ']],
+        ];
+    }
 }

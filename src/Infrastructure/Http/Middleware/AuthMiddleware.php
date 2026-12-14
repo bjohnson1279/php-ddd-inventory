@@ -43,6 +43,11 @@ class AuthMiddleware
             return new Response(['error' => 'Invalid or expired token'], 401);
         }
 
+        // A token must carry its tenant. Never fall back to a default/system tenant.
+        if (!is_string($tokenData->tenant_id ?? null) || trim($tokenData->tenant_id) === '') {
+            return new Response(['error' => 'Token has no tenant'], 401);
+        }
+
         $user = \InventoryApp\Infrastructure\ServiceContainer::userRepo()->findById($tokenData->user_id);
         if ($user) {
             $roles = [];

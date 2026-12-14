@@ -147,7 +147,7 @@ class ReorderPolicyService
         string $skuStr,
         string $locationId,
         int $currentQuantity,
-        string $tenantId = 'default-tenant'
+        ?string $tenantId = null
     ): void {
         $sku = new SKU($skuStr);
         $policy = $this->reorderPolicyRepository->findBySkuAndLocation($sku, $locationId);
@@ -166,6 +166,14 @@ class ReorderPolicyService
                 new DateTimeImmutable()
             );
             $this->events->dispatch($event);
+
+            // Draft POs are tenant data: use the caller's tenant, else the authenticated
+            // request's, and never write one to a guessed tenant.
+            $tenantId = self::resolveTenantId($tenantId);
+            if ($tenantId === null) {
+                error_log("Skipping auto-reorder draft PO for {$skuStr} at {$locationId}: no tenant context");
+                return;
+            }
 
             // 2. Check if a draft/approved/sent purchase order already exists for this vendor/location and includes this sku
             $allPos = $this->poRepository->findActiveByTenant($tenantId);
@@ -209,5 +217,15 @@ class ReorderPolicyService
                 $this->poRepository->save($po);
             }
         }
+    }
+
+    private static function resolveTenantId(?string $tenantId): ?string
+    {
+        foreach ([$tenantId, $_SERVER['auth.tenant_id'] ?? null] as $candidate) {
+            if (is_string($candidate) && trim($candidate) !== '') {
+                return trim($candidate);
+            }
+        }
+        return null;
     }
 }

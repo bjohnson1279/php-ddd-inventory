@@ -14,7 +14,7 @@ use RuntimeException;
 class ApprovalNotFoundException extends RuntimeException {}
 /** The request is no longer open, the person already decided it, or a unique rule failed (HTTP 409). */
 class ApprovalConflictException extends RuntimeException {}
-/** The requester tried to decide their own request (HTTP 403). */
+/** The requester tried to decide their own request, or the decider lacks the step's role (HTTP 403). */
 class ApprovalForbiddenException extends RuntimeException {}
 
 /**
@@ -182,6 +182,28 @@ class CanonicalApprovalRepository
             }
         }
         return true;
+    }
+
+    /**
+     * True when any of the decider's roles is one of the step's approverRoles. Roles compare trimmed
+     * and case-insensitively, so a token role `warehouse_manager` matches a step role
+     * `WAREHOUSE_MANAGER`. No role is implicitly an approver, admin included: a step names every role
+     * that may decide it.
+     *
+     * @param array<string, mixed>|null $step
+     * @param array<int, mixed> $deciderRoles
+     */
+    public static function deciderHoldsStepRole(?array $step, array $deciderRoles): bool
+    {
+        $norm = static fn ($r): string => is_string($r) ? strtoupper(trim($r)) : '';
+        $allowed = array_filter(array_map($norm, is_array($step['approverRoles'] ?? null) ? $step['approverRoles'] : []));
+        foreach ($deciderRoles as $role) {
+            $r = $norm($role);
+            if ($r !== '' && in_array($r, $allowed, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static function normalizeDecision($decision): string
@@ -488,14 +510,23 @@ class CanonicalApprovalRepository
      * closes the request; an approval closes the step once it has requiredCount approvals, and the
      * request once its last step closes.
      */
-    public function decide(string $tenantId, string $requestId, string $deciderId, $decision, ?string $notes = null): array
+    /**
+     * Records one person's decision on the current step and advances the request.
+     *
+     * `$deciderRoles` are the roles of the verified token's user. The decider must hold one of the
+     * current step's approverRoles (403 otherwise). The check runs on the row locked FOR UPDATE, so it
+     * is made against the step the decision is recorded on.
+     *
+     * @param array<int, string> $deciderRoles
+     */
+    public function decide(string $tenantId, string $requestId, string $deciderId, array $deciderRoles, $decision, ?string $notes = null): array
     {
         $verdict = self::normalizeDecision($decision);
         if (trim($deciderId) === '') {
             throw new InvalidArgumentException('an authenticated decider is required');
         }
         try {
-            return $this->withTenantTx($tenantId, function (PDO $pdo) use ($tenantId, $requestId, $deciderId, $verdict, $notes) {
+            return $this->withTenantTx($tenantId, function (PDO $pdo) use ($tenantId, $requestId, $deciderId, $deciderRoles, $verdict, $notes) {
                 $req = $this->loadRequest($pdo, $tenantId, $requestId, true);
                 if ($req === null) {
                     throw new ApprovalNotFoundException('Approval request not found');
@@ -513,6 +544,13 @@ class CanonicalApprovalRepository
                 }
 
                 $stepIndex = $req['currentStep'];
+                $step = $req['steps'][$stepIndex] ?? null;
+                if (!self::deciderHoldsStepRole(is_array($step) ? $step : null, $deciderRoles)) {
+                    $needed = implode(', ', is_array($step['approverRoles'] ?? null) ? $step['approverRoles'] : []);
+                    throw new ApprovalForbiddenException(
+                        'Step ' . ($stepIndex + 1) . " of this approval request can only be decided by: {$needed}"
+                    );
+                }
                 $pdo->prepare(
                     "INSERT INTO {$this->tbl('approval_decisions')}
                      (tenant_id, id, request_id, step_index, decider_id, decision, notes)

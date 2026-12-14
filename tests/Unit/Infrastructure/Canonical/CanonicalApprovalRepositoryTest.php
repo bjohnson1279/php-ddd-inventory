@@ -63,6 +63,17 @@ class CanonicalApprovalRepositoryTest extends TestCase
         CanonicalApprovalRepository::normalizeDecision('MAYBE');
     }
 
+    public function testDeciderMustHoldOneOfTheStepRoles(): void
+    {
+        $step = ['approverRoles' => ['WAREHOUSE_MANAGER', ' Finance '], 'requiredCount' => 1, 'timeoutHours' => 0];
+        $this->assertTrue(CanonicalApprovalRepository::deciderHoldsStepRole($step, ['warehouse_manager']));
+        $this->assertTrue(CanonicalApprovalRepository::deciderHoldsStepRole($step, ['viewer', 'FINANCE']));
+        $this->assertFalse(CanonicalApprovalRepository::deciderHoldsStepRole($step, ['admin']), 'admin is not implicitly an approver');
+        $this->assertFalse(CanonicalApprovalRepository::deciderHoldsStepRole($step, ['', 42]));
+        $this->assertFalse(CanonicalApprovalRepository::deciderHoldsStepRole($step, []));
+        $this->assertFalse(CanonicalApprovalRepository::deciderHoldsStepRole(null, ['MANAGER']));
+    }
+
     public function testRejectsReservedSchema(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -73,13 +84,13 @@ class CanonicalApprovalRepositoryTest extends TestCase
     {
         $repo = $this->createMock(CanonicalApprovalRepository::class);
         $repo->expects($this->once())->method('decide')
-            ->with('t1', 'ar-1', 'u-mgr', 'APPROVED', null)
+            ->with('t1', 'ar-1', 'u-mgr', ['Manager'], 'APPROVED', null)
             ->willReturn(['id' => 'ar-1', 'status' => 'PENDING']);
         $ctl = new CanonicalApprovalController($repo);
 
         $this->assertSame(403, $ctl->createWorkflow('t1', 'u1', ['tenantId' => 't2'])->getStatusCode());
-        $this->assertSame(401, $ctl->decide('t1', null, 'ar-1', ['decision' => 'APPROVED'])->getStatusCode());
-        $this->assertSame(200, $ctl->decide('t1', 'u-mgr', 'ar-1', ['decision' => 'APPROVED', 'userId' => 'spoof'])->getStatusCode());
+        $this->assertSame(401, $ctl->decide('t1', null, ['Manager'], 'ar-1', ['decision' => 'APPROVED'])->getStatusCode());
+        $this->assertSame(200, $ctl->decide('t1', 'u-mgr', ['Manager'], 'ar-1', ['decision' => 'APPROVED', 'userId' => 'spoof', 'roles' => ['FINANCE']])->getStatusCode());
 
         foreach ([
             [new ApprovalNotFoundException('x'), 404],
@@ -89,7 +100,7 @@ class CanonicalApprovalRepositoryTest extends TestCase
         ] as [$error, $status]) {
             $failing = $this->createMock(CanonicalApprovalRepository::class);
             $failing->method('decide')->willThrowException($error);
-            $this->assertSame($status, (new CanonicalApprovalController($failing))->decide('t1', 'u', 'ar-1', [])->getStatusCode());
+            $this->assertSame($status, (new CanonicalApprovalController($failing))->decide('t1', 'u', [], 'ar-1', [])->getStatusCode());
         }
 
         $none = $this->createMock(CanonicalApprovalRepository::class);

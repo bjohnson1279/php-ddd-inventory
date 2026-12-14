@@ -149,13 +149,19 @@ class CanonicalApprovalController
         }, 'Failed to load approval request');
     }
 
-    public function decide(string $tenantId, ?string $userId, string $requestId, array $input): Response
+    /**
+     * `$userRoles` must come from the verified token's user; a role in the body is ignored.
+     *
+     * @param array<int, string> $userRoles
+     */
+    public function decide(string $tenantId, ?string $userId, array $userRoles, string $requestId, array $input): Response
     {
         return $this->denied($tenantId, $input, $userId) ?? $this->run(
             fn () => $this->repo->decide(
                 $tenantId,
                 $requestId,
                 (string)$userId,
+                $userRoles,
                 $input['decision'] ?? null,
                 isset($input['notes']) && is_string($input['notes']) ? $input['notes'] : null
             ),

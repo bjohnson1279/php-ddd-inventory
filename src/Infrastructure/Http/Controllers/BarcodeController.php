@@ -122,13 +122,14 @@ class BarcodeController
     public function scan(RequestInterface $request, BarcodeRepositoryInterface $repo, string $tenantId)
     {
         try {
-            $validated = $request->validate([
-                'rawScan' => 'required|string',
-                'context' => 'required|string',
-            ]);
-
-            $payload = json_decode(file_get_contents('php://input'), true) ?: [];
-            $scanPayload = $payload['payload'] ?? [];
+            $validated = self::normalizeScanBody($request->validate([]));
+            if (!is_string($validated['rawScan']) || trim($validated['rawScan']) === '') {
+                throw new \InvalidArgumentException('Validation failed: barcodeValue (or rawScan) is required');
+            }
+            if (!is_string($validated['context']) || trim($validated['context']) === '') {
+                throw new \InvalidArgumentException('Validation failed: context is required');
+            }
+            $scanPayload = $validated['payload'];
 
             $dispatcher = $this->buildDispatcher($repo, $tenantId);
             $sku = $dispatcher->dispatch($validated['rawScan'], $validated['context'], $scanPayload);
@@ -149,6 +150,29 @@ class BarcodeController
             }
             return new Response(['error' => $e->getMessage()], 400);
         }
+    }
+
+    /**
+     * Accepts the client's body ({ barcodeValue, context, scannedAmount, locationId }) as well as
+     * the older { rawScan, context, payload }. Scan handlers read payload amount and location_id.
+     *
+     * @return array{rawScan:mixed, context:mixed, payload:array}
+     */
+    public static function normalizeScanBody(array $body): array
+    {
+        $payload = is_array($body['payload'] ?? null) ? $body['payload'] : [];
+        if (!isset($payload['amount']) && isset($body['scannedAmount'])) {
+            $payload['amount'] = $body['scannedAmount'];
+        }
+        $location = $payload['location_id'] ?? $payload['locationId'] ?? $body['location_id'] ?? $body['locationId'] ?? null;
+        if ($location !== null) {
+            $payload['location_id'] = $location;
+        }
+        return [
+            'rawScan' => $body['rawScan'] ?? $body['barcodeValue'] ?? null,
+            'context' => is_string($body['context'] ?? null) ? strtolower($body['context']) : ($body['context'] ?? null),
+            'payload' => $payload,
+        ];
     }
 
     private function buildDispatcher(BarcodeRepositoryInterface $repo, string $tenantId): BarcodeScanDispatcher

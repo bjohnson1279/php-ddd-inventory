@@ -74,7 +74,8 @@ class CanonicalHttpHandler
     }
 
     /**
-     * Dispatches `/api/v1/canonical/*` requests and returns ['status' => int, 'body' => array],
+     * Dispatches `/api/v1/canonical/*` requests and returns ['status' => int, 'body' => array] (plus
+     * 'headers' => array for stock mutations),
      * or null if the URI is not a canonical route.
      */
     public static function handle(
@@ -173,38 +174,14 @@ class CanonicalHttpHandler
             return ['status' => 200, 'body' => $stock];
         }
 
-        if ($method === 'POST' && $subPath === '/stock/receive') {
-            try {
-                $stock = $runtime->catalogStock->receiveStock(
-                    $tenantId,
-                    (string)$body['variantId'],
-                    (string)$body['locationId'],
-                    $body['quantity'],
-                    (string)$body['mutationId'],
-                    (string)($body['reason'] ?? 'receive'),
-                    isset($body['expectedVersion']) ? (int)$body['expectedVersion'] : null
-                );
-                return ['status' => 200, 'body' => $stock];
-            } catch (OptimisticConcurrencyException $e) {
-                return ['status' => 409, 'body' => ['error' => $e->getMessage()]];
-            }
-        }
-
-        if ($method === 'POST' && $subPath === '/stock/dispatch') {
-            try {
-                $stock = $runtime->catalogStock->dispatchStock(
-                    $tenantId,
-                    (string)$body['variantId'],
-                    (string)$body['locationId'],
-                    $body['quantity'],
-                    (string)$body['mutationId'],
-                    (string)($body['reason'] ?? 'dispatch'),
-                    isset($body['expectedVersion']) ? (int)$body['expectedVersion'] : null
-                );
-                return ['status' => 200, 'body' => $stock];
-            } catch (OptimisticConcurrencyException | InsufficientStockException $e) {
-                return ['status' => 409, 'body' => ['error' => $e->getMessage()]];
-            }
+        // Idempotent: needs an Idempotency-Key header (or mutationId); see CanonicalStockMutationHandler.
+        if ($method === 'POST' && preg_match('#^/stock/(receive|dispatch)$#', $subPath, $m)) {
+            return (new CanonicalStockMutationHandler($runtime->catalogStock))->mutate(
+                $m[1],
+                $tenantId,
+                self::headerValue($headers, CanonicalStockMutationHandler::IDEMPOTENCY_KEY_HEADER),
+                $body
+            );
         }
 
         if ($method === 'POST' && $subPath === '/journals') {

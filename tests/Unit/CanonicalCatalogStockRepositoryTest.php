@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit;
 
 use InventoryApp\Infrastructure\Canonical\CanonicalCatalogStockRepository;
+use InventoryApp\Infrastructure\Canonical\IdempotencyKeyReuseException;
 use InventoryApp\Infrastructure\Canonical\InsufficientStockException;
+use InventoryApp\Infrastructure\Canonical\InvalidIdempotencyKeyException;
 use InventoryApp\Infrastructure\Canonical\OptimisticConcurrencyException;
 use InvalidArgumentException;
 use PDO;
@@ -115,8 +117,9 @@ class CanonicalCatalogStockRepositoryTest extends TestCase
         [$pdo] = $this->makePdoMock([
             // receive insert
             false, false, $baseRow,
-            // receive idempotent
-            ['id' => 'mv-1'], $baseRow,
+            // receive replay after later movements: the recorded outcome wins
+            ['variant_id' => 'v1', 'location_id' => 'loc-1', 'quantity_after' => '10.000000', 'version_after' => 1, 'same_delta' => true],
+            array_merge($baseRow, ['quantity' => '25.000000', 'version' => 3]),
             // receive version conflict missing
             false, false,
             // receive version conflict existing
@@ -131,16 +134,24 @@ class CanonicalCatalogStockRepositoryTest extends TestCase
             false, $baseRow,
             // dispatch ok
             false, $baseRow, $dispatchedRow,
-            // dispatch idempotent
-            ['id' => 'mv-d'], $dispatchedRow,
+            // dispatch replay of a movement recorded before 0007
+            ['variant_id' => 'v1', 'location_id' => 'loc-1', 'quantity_after' => null, 'version_after' => null, 'same_delta' => 't'],
+            $dispatchedRow,
+            // key reused for another quantity, then for another location
+            ['variant_id' => 'v1', 'location_id' => 'loc-1', 'quantity_after' => '7.000000', 'version_after' => 2, 'same_delta' => false],
+            ['variant_id' => 'v1', 'location_id' => 'loc-1', 'quantity_after' => '7.000000', 'version_after' => 2, 'same_delta' => true],
+            // barcode lookup hit and miss
+            ['variant_id' => 'v1', 'sku' => 'SKU-1'], false,
         ], [
             ['id' => 'mv-1', 'mutation_id' => 'm1', 'variant_id' => 'v1', 'location_id' => 'loc-1', 'quantity_delta' => '10.000000', 'reason' => 'receive', 'occurred_at' => '2026-12-03T00:00:00Z'],
         ]);
 
         $repo = new CanonicalCatalogStockRepository($pdo);
 
-        $this->assertSame(1, $repo->receiveStock('t1', 'v1', 'loc-1', 10, 'm1')['version']);
-        $this->assertSame('10.000000', $repo->receiveStock('t1', 'v1', 'loc-1', 10, 'm1')['quantity']);
+        $first = $repo->receiveStock('t1', 'v1', 'loc-1', 10, ' m1 ');
+        $this->assertSame([1, 'm1', false], [$first['version'], $first['mutationId'], $first['replayed']]);
+        $replay = $repo->receiveStock('t1', 'v1', 'loc-1', 10, 'm1');
+        $this->assertSame(['10.000000', 1, true], [$replay['quantity'], $replay['version'], $replay['replayed']]);
 
         try {
             $repo->receiveStock('t1', 'v1', 'loc-1', 5, 'm2', 'receive', 2);
@@ -180,10 +191,44 @@ class CanonicalCatalogStockRepositoryTest extends TestCase
         }
 
         $this->assertSame('7.000000', $repo->dispatchStock('t1', 'v1', 'loc-1', 3, 'd4', 'dispatch', 1)['quantity']);
-        $this->assertSame(2, $repo->dispatchStock('t1', 'v1', 'loc-1', 3, 'd4')['version']);
+        $legacy = $repo->dispatchStock('t1', 'v1', 'loc-1', 3, 'd4', 'dispatch', 1);
+        $this->assertSame([2, true], [$legacy['version'], $legacy['replayed']]);
+        foreach ([['loc-1', 4], ['loc-2', 3]] as [$loc, $qty]) {
+            try {
+                $repo->dispatchStock('t1', 'v1', $loc, $qty, 'd4');
+                $this->fail('Expected IdempotencyKeyReuseException');
+            } catch (IdempotencyKeyReuseException $e) {
+                $this->assertStringContainsString('already used', $e->getMessage());
+            }
+        }
+        $this->assertSame(['variantId' => 'v1', 'sku' => 'SKU-1'], $repo->findVariantByBarcode('t1', 'BC-1'));
+        $this->assertNull($repo->findVariantByBarcode('t1', 'BC-404'));
 
         $mvs = $repo->listMovements('t1', 'v1', 'loc-1');
         $this->assertCount(1, $mvs);
         $this->assertSame('10.000000', $mvs[0]['quantity_delta']);
+    }
+
+    public function testIdempotencyKeyAndQuantityValidation(): void
+    {
+        [$pdo] = $this->makePdoMock([]);
+        $repo = new CanonicalCatalogStockRepository($pdo);
+        foreach (['', '   ', str_repeat('k', 101)] as $bad) {
+            try {
+                $repo->receiveStock('t1', 'v1', 'loc-1', 1, $bad);
+                $this->fail('Expected InvalidIdempotencyKeyException');
+            } catch (InvalidIdempotencyKeyException $e) {
+                $this->assertNotSame('', $e->getMessage());
+            }
+        }
+        $this->assertSame('k', CanonicalCatalogStockRepository::normalizeIdempotencyKey(' k '));
+        foreach ([0, -1, 'abc', 'NaN'] as $bad) {
+            try {
+                $repo->dispatchStock('t1', 'v1', 'loc-1', $bad, 'k');
+                $this->fail('Expected InvalidArgumentException');
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('quantity must be positive', $e->getMessage());
+            }
+        }
     }
 }

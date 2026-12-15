@@ -350,6 +350,54 @@ class RequestAdapter implements RequestInterface
     }
 }
 
+// ── Legacy stock-mutation idempotency ─────────────────────────────────────────
+/**
+ * Sends a legacy stock-mutation response. With an Idempotency-Key header (or body mutationId)
+ * the mutation runs at most once per tenant and key and a retry gets the first response back
+ * (Idempotent-Replayed: true); without one it runs exactly as before.
+ *
+ * @param callable(): object $run returns a Response (getStatusCode / getContent)
+ */
+function respondLegacyIdempotent(RequestAdapter $request, array $fingerprintFields, callable $run): void
+{
+    $headers = function_exists('getallheaders') ? array_change_key_case(getallheaders(), CASE_LOWER) : [];
+    $header = $headers['idempotency-key'] ?? ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? null);
+    try {
+        $key = \InventoryApp\Infrastructure\Idempotency\LegacyStockMutationGuard::keyFrom($header, $request->input());
+    } catch (\InventoryApp\Infrastructure\Canonical\InvalidIdempotencyKeyException $e) {
+        http_response_code(400);
+        echo json_encode(['error' => $e->getMessage()]);
+        exit;
+    }
+    $execute = static function () use ($run): array {
+        $response = $run();
+        return ['status' => $response->getStatusCode(), 'content' => (string)$response->getContent()];
+    };
+    if ($key === null) {
+        $result = $execute();
+    } else {
+        $guard = new \InventoryApp\Infrastructure\Idempotency\LegacyStockMutationGuard(Capsule::connection()->getPdo());
+        try {
+            $result = $guard->run(
+                tenantId(),
+                $key,
+                \InventoryApp\Infrastructure\Idempotency\LegacyStockMutationGuard::fingerprint($fingerprintFields),
+                $execute
+            );
+        } catch (\InventoryApp\Infrastructure\Idempotency\IdempotencyConflictException $e) {
+            http_response_code($e->status);
+            echo json_encode(['error' => $e->getMessage()]);
+            exit;
+        }
+        if ($result['replayed']) {
+            header('Idempotent-Replayed: true');
+        }
+    }
+    http_response_code($result['status']);
+    echo $result['content'];
+    exit;
+}
+
 // ── Auth middleware helper ────────────────────────────────────────────────────
 use InventoryApp\Infrastructure\Identity\ApiTokenService;
 
@@ -1306,10 +1354,16 @@ if ($method === 'POST' && $uri === '/api/inventory/receive') {
         ServiceContainer::costLayerRepo(tenantId()),
         ServiceContainer::ledgerRepo(tenantId())
     );
-    $response = (new InventoryController())->receive($request, $useCase);
-    http_response_code($response->getStatusCode());
-    echo $response->getContent();
-    exit;
+    $in = $request->input();
+    respondLegacyIdempotent($request, [
+        'op' => 'receive',
+        'sku' => $in['sku'] ?? null,
+        'location_id' => $in['location_id'] ?? null,
+        'quantity' => $in['quantity'] ?? null,
+        'lot_number' => $in['lot_number'] ?? $in['lotNumber'] ?? null,
+        'unit_cost_cents' => $in['unit_cost_cents'] ?? $in['unitCostCents'] ?? null,
+        'expiration_date' => $in['expiration_date'] ?? $in['expirationDate'] ?? null,
+    ], fn () => (new InventoryController())->receive($request, $useCase));
 }
 
 // ── Route: POST /api/inventory/dispatch ──────────────────────────────────────
@@ -1322,10 +1376,14 @@ if ($method === 'POST' && $uri === '/api/inventory/dispatch') {
         ServiceContainer::ledgerRepo(tenantId()),
         ServiceContainer::costLayerRepo(tenantId())
     );
-    $response = (new InventoryController())->dispatch($request, $useCase);
-    http_response_code($response->getStatusCode());
-    echo $response->getContent();
-    exit;
+    $in = $request->input();
+    respondLegacyIdempotent($request, [
+        'op' => 'dispatch',
+        'sku' => $in['sku'] ?? null,
+        'location_id' => $in['location_id'] ?? null,
+        'quantity' => $in['quantity'] ?? null,
+        'lot_number' => $in['lot_number'] ?? $in['lotNumber'] ?? null,
+    ], fn () => (new InventoryController())->dispatch($request, $useCase));
 }
 
 // ── Route: GET /api/inventory/fefo-pick ──────────────────────────────────────
@@ -1621,10 +1679,14 @@ if ($method === 'POST' && $uri === '/api/barcodes/scan'
 }
 if ($method === 'POST' && $uri === '/api/barcodes/scan') {
     requireAuth();
-    $response = (new BarcodeController())->scan($request, ServiceContainer::barcodeRepo(tenantId()), tenantId());
-    http_response_code($response->getStatusCode());
-    echo $response->getContent();
-    exit;
+    $scan = BarcodeController::normalizeScanBody($request->input());
+    respondLegacyIdempotent($request, [
+        'op' => 'scan',
+        'barcode' => $scan['rawScan'],
+        'context' => $scan['context'],
+        'amount' => $scan['payload']['amount'] ?? null,
+        'location_id' => $scan['payload']['location_id'] ?? null,
+    ], fn () => (new BarcodeController())->scan($request, ServiceContainer::barcodeRepo(tenantId()), tenantId()));
 }
 
 

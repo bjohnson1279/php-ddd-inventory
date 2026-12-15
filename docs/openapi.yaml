@@ -504,16 +504,54 @@ paths:
     post:
       security:
       - bearerAuth: []
+      description: Optional Idempotency-Key (or body mutationId). With a key, the receipt runs once per tenant and key; a retry returns the first response with Idempotent-Replayed true.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          maxLength: 100
       responses:
         '200':
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true when the response replays an earlier request with the same key.
+              schema:
+                type: string
+        '400':
+          description: Invalid request, or a header and mutationId that disagree
+        '409':
+          description: A request with this key is still in progress, or a stock version conflict
+        '422':
+          description: The idempotency key was already used for a different request
   /api/inventory/dispatch:
     post:
       security:
       - bearerAuth: []
+      description: Optional Idempotency-Key (or body mutationId). With a key, the dispatch runs once per tenant and key; a retry returns the first response with Idempotent-Replayed true.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          type: string
+          maxLength: 100
       responses:
         '200':
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true when the response replays an earlier request with the same key.
+              schema:
+                type: string
+        '400':
+          description: Invalid request, or a header and mutationId that disagree
+        '409':
+          description: A request with this key is still in progress, or a stock version conflict
+        '422':
+          description: The idempotency key was already used for a different request
   /api/inventory/allocate:
     post:
       security:
@@ -573,12 +611,12 @@ paths:
     post:
       security:
       - bearerAuth: []
-      description: With STORAGE_MODE=canonical, a receiving or pos scan moves stock once per idempotency key. A retry with the same key and request returns the original outcome with replayed true.
+      description: A receiving scan adds stock and a pos scan removes it (with STORAGE_MODE=canonical, 409 if stock would go negative). Accepts { barcodeValue, context, scannedAmount, locationId } or the older { rawScan, context, payload }. With STORAGE_MODE=canonical an idempotency key is required; otherwise it is optional. With a key the scan moves stock once, and a retry with the same key and request returns the original outcome (Idempotent-Replayed true).
       parameters:
       - name: Idempotency-Key
         in: header
         required: false
-        description: Required with STORAGE_MODE=canonical, unless the body carries mutationId. At most 100 characters.
+        description: Required with STORAGE_MODE=canonical, unless the body carries mutationId; optional otherwise. At most 100 characters.
         schema:
           type: string
           maxLength: 100
@@ -595,7 +633,7 @@ paths:
         '404':
           description: Barcode not registered
         '409':
-          description: Insufficient stock
+          description: Insufficient stock, or a request with this key is still in progress
         '422':
           description: The idempotency key was already used for a different request
   /api/serials/register:

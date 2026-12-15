@@ -213,6 +213,9 @@ if (str_starts_with($uri, '/api/v1/canonical/')) {
     $res = \InventoryApp\Infrastructure\Canonical\CanonicalHttpHandler::handle($method, $uri, $headers, $decodedBody);
     if ($res !== null) {
         http_response_code((int)$res['status']);
+        foreach ($res['headers'] ?? [] as $name => $value) {
+            header("{$name}: {$value}");
+        }
         echo json_encode($res['body']);
         exit;
     }
@@ -1595,6 +1598,27 @@ if ($method === 'GET' && preg_match('#^/api/barcodes/variants/([^/]+)$#', $uri, 
 }
 
 // Route: POST /api/barcodes/scan
+// With STORAGE_MODE=canonical, a receiving or pos scan moves canonical stock once per idempotency key.
+if ($method === 'POST' && $uri === '/api/barcodes/scan'
+    && \InventoryApp\Infrastructure\Canonical\CanonicalStockMutationHandler::enabled()) {
+    requireAuth();
+    $cfg = \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::loadConfig();
+    $scanHandler = new \InventoryApp\Infrastructure\Canonical\CanonicalStockMutationHandler(
+        \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::fromConfig($cfg)->catalogStock
+    );
+    $scanHeaders = function_exists('getallheaders') ? array_change_key_case(getallheaders(), CASE_LOWER) : [];
+    $res = $scanHandler->scan(
+        tenantId(),
+        $scanHeaders['idempotency-key'] ?? ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? null),
+        json_decode(file_get_contents('php://input'), true) ?: []
+    );
+    http_response_code($res['status']);
+    foreach ($res['headers'] as $name => $value) {
+        header("{$name}: {$value}");
+    }
+    echo json_encode($res['body']);
+    exit;
+}
 if ($method === 'POST' && $uri === '/api/barcodes/scan') {
     requireAuth();
     $response = (new BarcodeController())->scan($request, ServiceContainer::barcodeRepo(tenantId()), tenantId());

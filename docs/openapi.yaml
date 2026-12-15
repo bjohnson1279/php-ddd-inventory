@@ -573,9 +573,31 @@ paths:
     post:
       security:
       - bearerAuth: []
+      description: With STORAGE_MODE=canonical, a receiving or pos scan moves stock once per idempotency key. A retry with the same key and request returns the original outcome with replayed true.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        description: Required with STORAGE_MODE=canonical, unless the body carries mutationId. At most 100 characters.
+        schema:
+          type: string
+          maxLength: 100
       responses:
         '200':
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true when the response replays an earlier request with the same key.
+              schema:
+                type: string
+        '400':
+          description: Missing idempotency key, or a header and mutationId that disagree
+        '404':
+          description: Barcode not registered
+        '409':
+          description: Insufficient stock
+        '422':
+          description: The idempotency key was already used for a different request
   /api/serials/register:
     post:
       security:

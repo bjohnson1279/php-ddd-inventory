@@ -12,10 +12,15 @@ use RuntimeException;
 class CanonicalStorageException extends RuntimeException {}
 class OptimisticConcurrencyException extends CanonicalStorageException {}
 class InsufficientStockException extends CanonicalStorageException {}
+/** A key that was already used for a different stock mutation (HTTP 422). */
+class IdempotencyKeyReuseException extends CanonicalStorageException {}
+/** A missing, blank or over-long idempotency key (HTTP 400). */
+class InvalidIdempotencyKeyException extends CanonicalStorageException {}
 
 class CanonicalCatalogStockRepository
 {
     private const RESERVED_SCHEMAS = ['public', 'pg_catalog', 'information_schema'];
+    public const IDEMPOTENCY_KEY_MAX_LENGTH = 100;
 
     private PDO $pdo;
     private string $schema;
@@ -168,6 +173,12 @@ class CanonicalCatalogStockRepository
         });
     }
 
+    /**
+     * Receives stock under an idempotency key ($mutationId). The first call applies the change and
+     * records the resulting quantity and version on its movement. A retry with the same key returns
+     * that recorded outcome with 'replayed' => true and changes nothing; a key already used for a
+     * different variant, location or quantity throws IdempotencyKeyReuseException.
+     */
     public function receiveStock(
         string $tenantId,
         string $variantId,
@@ -177,21 +188,85 @@ class CanonicalCatalogStockRepository
         string $reason = 'receive',
         ?int $expectedVersion = null
     ): array {
-        $qtyFloat = (float)$quantity;
-        if ($qtyFloat <= 0) {
-            throw new InvalidArgumentException('receive quantity must be positive');
+        return $this->applyMovement('receive', $tenantId, $variantId, $locationId, $quantity, $mutationId, $reason, $expectedVersion);
+    }
+
+    /** Dispatches stock under an idempotency key; see receiveStock for the replay contract. */
+    public function dispatchStock(
+        string $tenantId,
+        string $variantId,
+        string $locationId,
+        string|int|float $quantity,
+        string $mutationId,
+        string $reason = 'dispatch',
+        ?int $expectedVersion = null
+    ): array {
+        return $this->applyMovement('dispatch', $tenantId, $variantId, $locationId, $quantity, $mutationId, $reason, $expectedVersion);
+    }
+
+    /** @return array{variantId: string, sku: string}|null */
+    public function findVariantByBarcode(string $tenantId, string $value): ?array
+    {
+        return $this->withTenantTx($tenantId, function (PDO $pdo) use ($tenantId, $value) {
+            $stmt = $pdo->prepare(
+                "SELECT b.variant_id, v.sku FROM {$this->tbl('barcodes')} b
+                 JOIN {$this->tbl('variants')} v ON v.tenant_id = b.tenant_id AND v.id = b.variant_id
+                 WHERE b.tenant_id = :tenant_id AND b.value = :value"
+            );
+            $stmt->execute([':tenant_id' => $tenantId, ':value' => $value]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            return $row ? ['variantId' => (string)$row['variant_id'], 'sku' => (string)$row['sku']] : null;
+        });
+    }
+
+    /** Trims a caller's idempotency key and refuses one that is missing, blank or too long. */
+    public static function normalizeIdempotencyKey(mixed $raw): string
+    {
+        $key = is_string($raw) ? trim($raw) : '';
+        if ($key === '') {
+            throw new InvalidIdempotencyKeyException('An Idempotency-Key header (or mutationId) is required for stock mutations');
         }
-        $qtyStr = (string)$quantity;
+        if (strlen($key) > self::IDEMPOTENCY_KEY_MAX_LENGTH) {
+            throw new InvalidIdempotencyKeyException('Idempotency key must be at most ' . self::IDEMPOTENCY_KEY_MAX_LENGTH . ' characters');
+        }
+        return $key;
+    }
+
+    private function applyMovement(
+        string $direction,
+        string $tenantId,
+        string $variantId,
+        string $locationId,
+        string|int|float $quantity,
+        string $mutationId,
+        string $reason,
+        ?int $expectedVersion
+    ): array {
+        $key = self::normalizeIdempotencyKey($mutationId);
+        if (!is_numeric($quantity) || (float)$quantity <= 0 || !is_finite((float)$quantity)) {
+            throw new InvalidArgumentException("{$direction} quantity must be positive");
+        }
+        $qtyFloat = (float)$quantity;
+        $qtyStr = trim((string)$quantity);
+        $delta = $direction === 'receive' ? $qtyStr : '-' . $qtyStr;
 
         return $this->withTenantTx($tenantId, function (PDO $pdo) use (
-            $tenantId, $variantId, $locationId, $qtyStr, $mutationId, $reason, $expectedVersion
+            $direction, $tenantId, $variantId, $locationId, $qtyFloat, $delta, $key, $reason, $expectedVersion
         ) {
+            // Serializes every request that carries this key, so a retry racing its original waits
+            // for it and then replays instead of failing on the unique (tenant_id, mutation_id) key.
+            $pdo->prepare('SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))')
+                ->execute([':lock_key' => "stock-mutation:{$tenantId}:{$key}"]);
+
             $mv = $pdo->prepare(
-                "SELECT id FROM {$this->tbl('stock_movements')} WHERE tenant_id = :tenant_id AND mutation_id = :mutation_id"
+                "SELECT variant_id, location_id, quantity_after, version_after,
+                        quantity_delta = CAST(:delta AS numeric(20,6)) AS same_delta
+                 FROM {$this->tbl('stock_movements')} WHERE tenant_id = :tenant_id AND mutation_id = :mutation_id"
             );
-            $mv->execute([':tenant_id' => $tenantId, ':mutation_id' => $mutationId]);
-            if ($mv->fetch(PDO::FETCH_ASSOC)) {
-                return $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
+            $mv->execute([':delta' => $delta, ':tenant_id' => $tenantId, ':mutation_id' => $key]);
+            $prior = $mv->fetch(PDO::FETCH_ASSOC);
+            if ($prior) {
+                return $this->replay($pdo, $tenantId, $variantId, $locationId, $key, $prior);
             }
 
             $cur = $pdo->prepare(
@@ -202,6 +277,9 @@ class CanonicalCatalogStockRepository
             $row = $cur->fetch(PDO::FETCH_ASSOC);
 
             if (!$row) {
+                if ($direction === 'dispatch') {
+                    throw new InsufficientStockException('No stock record found for variant/location');
+                }
                 if ($expectedVersion !== null && $expectedVersion !== 0) {
                     throw new OptimisticConcurrencyException("Expected version {$expectedVersion}, but stock row does not exist");
                 }
@@ -213,19 +291,25 @@ class CanonicalCatalogStockRepository
                     ':tenant_id' => $tenantId,
                     ':variant_id' => $variantId,
                     ':location_id' => $locationId,
-                    ':qty' => $qtyStr,
+                    ':qty' => $delta,
                 ]);
             } else {
                 $currentVersion = (int)$row['version'];
                 if ($expectedVersion !== null && $currentVersion !== $expectedVersion) {
                     throw new OptimisticConcurrencyException("Version mismatch: expected {$expectedVersion}, actual {$currentVersion}");
                 }
+                if ($direction === 'dispatch') {
+                    $available = (float)$row['quantity'] - (float)$row['allocated'];
+                    if ($available < $qtyFloat) {
+                        throw new InsufficientStockException("Insufficient available stock: requested {$qtyFloat}, available {$available}");
+                    }
+                }
                 $pdo->prepare(
                     "UPDATE {$this->tbl('stock')}
-                     SET quantity = quantity + CAST(:qty AS numeric), version = version + 1
+                     SET quantity = quantity + CAST(:delta AS numeric), version = version + 1
                      WHERE tenant_id = :tenant_id AND variant_id = :variant_id AND location_id = :location_id AND version = :version"
                 )->execute([
-                    ':qty' => $qtyStr,
+                    ':delta' => $delta,
                     ':tenant_id' => $tenantId,
                     ':variant_id' => $variantId,
                     ':location_id' => $locationId,
@@ -233,97 +317,41 @@ class CanonicalCatalogStockRepository
                 ]);
             }
 
+            $after = $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
             $pdo->prepare(
                 "INSERT INTO {$this->tbl('stock_movements')}
-                 (tenant_id, id, mutation_id, variant_id, location_id, quantity_delta, reason)
-                 VALUES (:tenant_id, :id, :mutation_id, :variant_id, :location_id, CAST(:delta AS numeric), :reason)"
+                 (tenant_id, id, mutation_id, variant_id, location_id, quantity_delta, reason, quantity_after, version_after)
+                 VALUES (:tenant_id, :id, :mutation_id, :variant_id, :location_id, CAST(:delta AS numeric), :reason,
+                         CAST(:quantity_after AS numeric), :version_after)"
             )->execute([
                 ':tenant_id' => $tenantId,
                 ':id' => Uuid::uuid4()->toString(),
-                ':mutation_id' => $mutationId,
+                ':mutation_id' => $key,
                 ':variant_id' => $variantId,
                 ':location_id' => $locationId,
-                ':delta' => $qtyStr,
+                ':delta' => $delta,
                 ':reason' => $reason,
+                ':quantity_after' => $after['quantity'],
+                ':version_after' => $after['version'],
             ]);
 
-            return $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
+            return $after + ['mutationId' => $key, 'replayed' => false];
         });
     }
 
-    public function dispatchStock(
-        string $tenantId,
-        string $variantId,
-        string $locationId,
-        string|int|float $quantity,
-        string $mutationId,
-        string $reason = 'dispatch',
-        ?int $expectedVersion = null
-    ): array {
-        $qtyFloat = (float)$quantity;
-        if ($qtyFloat <= 0) {
-            throw new InvalidArgumentException('dispatch quantity must be positive');
+    private function replay(PDO $pdo, string $tenantId, string $variantId, string $locationId, string $key, array $prior): array
+    {
+        $sameDelta = $prior['same_delta'] === true || $prior['same_delta'] === 't' || $prior['same_delta'] === 1 || $prior['same_delta'] === '1';
+        if ((string)$prior['variant_id'] !== $variantId || (string)$prior['location_id'] !== $locationId || !$sameDelta) {
+            throw new IdempotencyKeyReuseException("Idempotency key {$key} was already used for a different stock mutation");
         }
-        $qtyStr = (string)$quantity;
-
-        return $this->withTenantTx($tenantId, function (PDO $pdo) use (
-            $tenantId, $variantId, $locationId, $qtyFloat, $qtyStr, $mutationId, $reason, $expectedVersion
-        ) {
-            $mv = $pdo->prepare(
-                "SELECT id FROM {$this->tbl('stock_movements')} WHERE tenant_id = :tenant_id AND mutation_id = :mutation_id"
-            );
-            $mv->execute([':tenant_id' => $tenantId, ':mutation_id' => $mutationId]);
-            if ($mv->fetch(PDO::FETCH_ASSOC)) {
-                return $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
-            }
-
-            $cur = $pdo->prepare(
-                "SELECT quantity, allocated, in_transit, version FROM {$this->tbl('stock')}
-                 WHERE tenant_id = :tenant_id AND variant_id = :variant_id AND location_id = :location_id FOR UPDATE"
-            );
-            $cur->execute([':tenant_id' => $tenantId, ':variant_id' => $variantId, ':location_id' => $locationId]);
-            $row = $cur->fetch(PDO::FETCH_ASSOC);
-
-            if (!$row) {
-                throw new InsufficientStockException('No stock record found for variant/location');
-            }
-            $currentVersion = (int)$row['version'];
-            if ($expectedVersion !== null && $currentVersion !== $expectedVersion) {
-                throw new OptimisticConcurrencyException("Version mismatch: expected {$expectedVersion}, actual {$currentVersion}");
-            }
-            $available = (float)$row['quantity'] - (float)$row['allocated'];
-            if ($available < $qtyFloat) {
-                throw new InsufficientStockException("Insufficient available stock: requested {$qtyFloat}, available {$available}");
-            }
-
-            $pdo->prepare(
-                "UPDATE {$this->tbl('stock')}
-                 SET quantity = quantity - CAST(:qty AS numeric), version = version + 1
-                 WHERE tenant_id = :tenant_id AND variant_id = :variant_id AND location_id = :location_id AND version = :version"
-            )->execute([
-                ':qty' => $qtyStr,
-                ':tenant_id' => $tenantId,
-                ':variant_id' => $variantId,
-                ':location_id' => $locationId,
-                ':version' => $currentVersion,
-            ]);
-
-            $pdo->prepare(
-                "INSERT INTO {$this->tbl('stock_movements')}
-                 (tenant_id, id, mutation_id, variant_id, location_id, quantity_delta, reason)
-                 VALUES (:tenant_id, :id, :mutation_id, :variant_id, :location_id, -(CAST(:delta AS numeric)), :reason)"
-            )->execute([
-                ':tenant_id' => $tenantId,
-                ':id' => Uuid::uuid4()->toString(),
-                ':mutation_id' => $mutationId,
-                ':variant_id' => $variantId,
-                ':location_id' => $locationId,
-                ':delta' => $qtyStr,
-                ':reason' => $reason,
-            ]);
-
-            return $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
-        });
+        $current = $this->loadStockInTx($pdo, $tenantId, $variantId, $locationId);
+        if ($prior['quantity_after'] !== null) {
+            $current['quantity'] = (string)$prior['quantity_after'];
+            $current['version'] = (int)$prior['version_after'];
+        }
+        // A movement recorded before migration 0007 has no outcome: the current row is returned.
+        return $current + ['mutationId' => $key, 'replayed' => true];
     }
 
     public function listMovements(string $tenantId, string $variantId, ?string $locationId = null): array

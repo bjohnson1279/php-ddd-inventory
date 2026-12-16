@@ -27,15 +27,43 @@ final class IdempotencyConflictException extends RuntimeException
  * (a PENDING row in stock_mutation_keys, unique per tenant and key), runs the mutation, then
  * stores the response. A same-key retry replays the stored response; a retry that arrives
  * while the first attempt is still running gets a 409, which a client retries later. A failed
- * attempt releases the key. If the process dies mid-mutation the key stays PENDING and keeps
- * answering 409, so a possibly-applied mutation is never applied twice.
+ * attempt releases the key.
+ *
+ * A PENDING claim is a lease. If the process dies mid-mutation, the key answers 409 until the
+ * lease runs out (created_at older than the lease, default 5 minutes, env
+ * LEGACY_IDEMPOTENCY_LEASE_SECONDS); then the next same-key, same-request retry takes the claim
+ * over with a conditional UPDATE and runs the mutation. Because the legacy writes are not
+ * transactional, a crash after the stock change was written but before the key was completed
+ * means that retry applies it a second time. The lease must stay well above the longest
+ * legitimate mutation, or a slow but live first attempt would be overtaken.
  *
  * The key is optional on legacy routes: without one the route behaves exactly as before.
  */
 final class LegacyStockMutationGuard
 {
-    public function __construct(private readonly PDO $pdo)
+    private const DEFAULT_LEASE_SECONDS = 300;
+
+    private readonly int $leaseSeconds;
+    /** @var \Closure(): \DateTimeImmutable */
+    private readonly \Closure $now;
+
+    /** @param (\Closure(): \DateTimeImmutable)|null $now */
+    public function __construct(private readonly PDO $pdo, ?int $leaseSeconds = null, ?\Closure $now = null)
     {
+        $this->leaseSeconds = $leaseSeconds ?? self::leaseFromEnv();
+        $this->now = $now ?? static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+
+    private static function leaseFromEnv(): int
+    {
+        $raw = getenv('LEGACY_IDEMPOTENCY_LEASE_SECONDS');
+        return is_string($raw) && ctype_digit($raw) && (int)$raw > 0 ? (int)$raw : self::DEFAULT_LEASE_SECONDS;
+    }
+
+    /** One fixed UTC format, so PostgreSQL parses it and SQLite compares it as text. */
+    private static function stamp(\DateTimeImmutable $at): string
+    {
+        return $at->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s.uP');
     }
 
     /**
@@ -73,14 +101,18 @@ final class LegacyStockMutationGuard
     public function run(string $tenantId, string $key, string $fingerprint, callable $mutate): array
     {
         try {
+            // created_at is the lease start; set from the same clock that judges staleness.
             $this->pdo->prepare(
-                "INSERT INTO stock_mutation_keys (tenant_id, mutation_id, fingerprint, status) VALUES (?, ?, ?, 'PENDING')"
-            )->execute([$tenantId, $key, $fingerprint]);
+                "INSERT INTO stock_mutation_keys (tenant_id, mutation_id, fingerprint, status, created_at) VALUES (?, ?, ?, 'PENDING', ?)"
+            )->execute([$tenantId, $key, $fingerprint, self::stamp(($this->now)())]);
         } catch (PDOException $e) {
             if (!self::isUniqueViolation($e)) {
                 throw $e;
             }
-            return $this->replay($tenantId, $key, $fingerprint);
+            $replay = $this->replay($tenantId, $key, $fingerprint);
+            if ($replay !== null) {
+                return $replay;
+            }
         }
 
         try {
@@ -101,7 +133,8 @@ final class LegacyStockMutationGuard
         return $result + ['replayed' => false];
     }
 
-    private function replay(string $tenantId, string $key, string $fingerprint): array
+    /** The stored response, or null when this call took over a stale PENDING claim and should run. */
+    private function replay(string $tenantId, string $key, string $fingerprint): ?array
     {
         $stmt = $this->pdo->prepare(
             'SELECT fingerprint, status, response_status, response_body FROM stock_mutation_keys WHERE tenant_id = ? AND mutation_id = ?'
@@ -115,6 +148,9 @@ final class LegacyStockMutationGuard
             throw new IdempotencyConflictException(422, 'Idempotency key was already used for a different request');
         }
         if ($prior['status'] !== 'COMPLETED') {
+            if ($this->takeOverStaleClaim($tenantId, $key, $fingerprint)) {
+                return null;
+            }
             throw new IdempotencyConflictException(409, 'A request with this idempotency key is still in progress');
         }
         return [
@@ -122,6 +158,31 @@ final class LegacyStockMutationGuard
             'content' => (string)($prior['response_body'] ?? ''),
             'replayed' => true,
         ];
+    }
+
+    /**
+     * Re-claims a PENDING key whose lease has run out (its holder is presumed dead). The UPDATE is
+     * conditional, so when several retries race only one wins; the rest still get a 409.
+     */
+    private function takeOverStaleClaim(string $tenantId, string $key, string $fingerprint): bool
+    {
+        $now = ($this->now)();
+        $stmt = $this->pdo->prepare(
+            "UPDATE stock_mutation_keys SET created_at = ?
+             WHERE tenant_id = ? AND mutation_id = ? AND fingerprint = ? AND status = 'PENDING' AND created_at < ?"
+        );
+        $stmt->execute([
+            self::stamp($now),
+            $tenantId,
+            $key,
+            $fingerprint,
+            self::stamp($now->sub(new \DateInterval('PT' . $this->leaseSeconds . 'S'))),
+        ]);
+        if ($stmt->rowCount() !== 1) {
+            return false;
+        }
+        error_log("[idempotency] took over stale PENDING key tenant={$tenantId} key={$key}; the earlier attempt may have applied its stock change");
+        return true;
     }
 
     private function release(string $tenantId, string $key): void

@@ -78,6 +78,86 @@ class LegacyStockMutationGuardTest extends TestCase
         $this->assertFalse($ran);
     }
 
+    /** A guard on a fixed clock, and a PENDING row left by a holder that crashed at $crashedAt. */
+    private function crashedClaim(string $crashedAt, string $fingerprint = 'fp'): void
+    {
+        $this->pdo->prepare("INSERT INTO stock_mutation_keys (tenant_id, mutation_id, fingerprint, status, created_at) VALUES ('t1', 'k1', ?, 'PENDING', ?)")
+            ->execute([$fingerprint, (new \DateTimeImmutable($crashedAt))->format('Y-m-d H:i:s.uP')]);
+    }
+
+    private function guardAt(string $now, int $lease = 60): LegacyStockMutationGuard
+    {
+        return new LegacyStockMutationGuard($this->pdo, $lease, static fn () => new \DateTimeImmutable($now));
+    }
+
+    public function testAStalePendingKeyStays409WhileTheLeaseIsLive(): void
+    {
+        $this->crashedClaim('2026-12-15T12:00:00+00:00');
+        try {
+            $this->guardAt('2026-12-15T12:00:59+00:00')->run('t1', 'k1', 'fp', fn () => $this->fail('must not run'));
+            $this->fail('expected a conflict');
+        } catch (IdempotencyConflictException $e) {
+            $this->assertSame(409, $e->status);
+        }
+    }
+
+    public function testARetryTakesOverAnExpiredPendingKeyThenReplays(): void
+    {
+        $this->crashedClaim('2026-12-15T12:00:00+00:00');
+        $guard = $this->guardAt('2026-12-15T12:01:01+00:00');
+        $calls = 0;
+        $mutate = function () use (&$calls): array {
+            $calls++;
+            return ['status' => 201, 'content' => '{"quantity":3}'];
+        };
+
+        $log = ini_set('error_log', '/dev/null');
+        try {
+            $first = $guard->run('t1', 'k1', 'fp', $mutate);
+            $second = $guard->run('t1', 'k1', 'fp', $mutate);
+        } finally {
+            ini_set('error_log', (string)$log);
+        }
+
+        $this->assertSame(['status' => 201, 'content' => '{"quantity":3}', 'replayed' => false], $first);
+        $this->assertTrue($second['replayed']);
+        $this->assertSame(1, $calls);
+        $this->assertSame('COMPLETED', $this->rows()[0]['status']);
+    }
+
+    public function testAnExpiredKeyStill422sForADifferentRequest(): void
+    {
+        $this->crashedClaim('2026-12-15T12:00:00+00:00', 'fp-a');
+        try {
+            $this->guardAt('2026-12-15T13:00:00+00:00')->run('t1', 'k1', 'fp-b', fn () => $this->fail('must not run'));
+            $this->fail('expected a conflict');
+        } catch (IdempotencyConflictException $e) {
+            $this->assertSame(422, $e->status);
+        }
+    }
+
+    public function testOnlyOneRetryWinsTheTakeover(): void
+    {
+        $this->crashedClaim('2026-12-15T12:00:00+00:00');
+        $guard = $this->guardAt('2026-12-15T12:01:01+00:00');
+        $log = ini_set('error_log', '/dev/null');
+        try {
+            // The second retry arrives while the first (which took over) is still running.
+            $result = $guard->run('t1', 'k1', 'fp', function () use ($guard): array {
+                try {
+                    $guard->run('t1', 'k1', 'fp', fn () => $this->fail('must not run twice'));
+                    $this->fail('expected a conflict');
+                } catch (IdempotencyConflictException $e) {
+                    $this->assertSame(409, $e->status);
+                }
+                return ['status' => 200, 'content' => '{}'];
+            });
+        } finally {
+            ini_set('error_log', (string)$log);
+        }
+        $this->assertFalse($result['replayed']);
+    }
+
     public function testFailuresReleaseTheKey(): void
     {
         $result = $this->guard->run('t1', 'k1', 'fp', fn () => ['status' => 400, 'content' => '{"error":"short"}']);

@@ -39,8 +39,11 @@ class Phase15To19Controller
 
         if (empty($entries)) {
             try {
-                if (Capsule::schema()->hasTable('cost_layers')) {
-                    $layers = Capsule::table('cost_layers')
+                $layerTable = Capsule::schema()->hasTable('inventory_cost_layers')
+                    ? 'inventory_cost_layers'
+                    : (Capsule::schema()->hasTable('cost_layers') ? 'cost_layers' : null);
+                if ($layerTable !== null) {
+                    $layers = Capsule::table($layerTable)
                         ->where('tenant_id', $tenantId)
                         ->where('remaining_quantity', '>', 0)
                         ->get();

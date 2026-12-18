@@ -3,7 +3,7 @@
   "description": "DDD Inventory app",
   "require": {
     "php": ">=8.2",
-    "illuminate/database": "^11.0",
+    "illuminate/database": "^13.45",
     "vlucas/phpdotenv": "^5.5",
     "psr/event-dispatcher": "^1.0",
     "ramsey/uuid": "^4.7",

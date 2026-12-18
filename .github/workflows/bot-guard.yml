@@ -144,7 +144,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    if: github.event.repository.allow_auto_merge == true && github.event_name == 'pull_request' && (contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'dependabot') || contains(github.actor, 'bolt') || contains(github.actor, 'palette') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette'))
+    if: github.event.repository.allow_auto_merge == true && github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && !contains(github.actor, 'dependabot') && (contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'bolt') || contains(github.actor, 'palette') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette'))
     steps:
       - name: Queue Auto-Merge After Required Checks
         env:

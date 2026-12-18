@@ -11,7 +11,7 @@
     "php-mqtt/client": "^2.3"
   },
   "require-dev": {
-    "phpunit/phpunit": "^9.6"
+    "phpunit/phpunit": "^13.4"
   },
   "autoload": {
     "psr-4": {

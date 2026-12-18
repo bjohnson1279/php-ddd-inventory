@@ -1,0 +1,35 @@
+name: Dependabot Auto-Merge
+
+on:
+  workflow_run:
+    workflows: ["Automated Bot Guardrail"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: "Optional Dependabot PR number to triage (blank = all open Dependabot PRs)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  dependabot-automerge:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.actor.login == 'dependabot[bot]')
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: bjohnson1279/inventory/.github/workflows/dependabot-automerge-reusable.yml@main
+    with:
+      high-risk-packages: "illuminate/*,php-amqplib/php-amqplib,php-mqtt/client"
+      merge-method: "squash"
+      pr-number: ${{ inputs.pr-number || '' }}

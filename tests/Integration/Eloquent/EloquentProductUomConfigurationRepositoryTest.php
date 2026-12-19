@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentProductUomConfigurationRepository;
 use InventoryApp\Domain\Uom\Aggregates\ProductUomConfiguration;
@@ -13,7 +14,7 @@ use InventoryApp\Domain\Uom\Services\StandardUnits;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentProductUomConfigurationRepositoryTest extends TestCase
 {
     public function testSaveAndRetrieveConfiguration(): void

@@ -16,7 +16,7 @@ class InMemoryRMARepository implements RMARepositoryInterface
 {
     private string $path;
 
-    public function __construct(string $storagePath = null)
+    public function __construct(?string $storagePath = null)
     {
         $root = $storagePath ?? __DIR__ . '\\\\..\\\\..\\\\..\\\\..\\\\storage\\\\data';
         if (!is_dir($root)) mkdir($root, 0777, true);

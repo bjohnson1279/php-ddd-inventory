@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Application\Inventory\UseCases;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Inventory\UseCases\AssembleKit;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -29,7 +30,7 @@ use Ramsey\Uuid\Uuid;
 
 require_once __DIR__ . '/../../../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class AssembleKitTest extends TestCase
 {
     private AssembleKit $useCase;

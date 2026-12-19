@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Domain\Inventory\Services;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Domain\Inventory\Services\ProductRecallService;
 use InventoryApp\Domain\Inventory\Repositories\LedgerRepositoryInterface;
@@ -22,7 +23,7 @@ class ProductRecallServiceTest extends TestCase
         $this->service = new ProductRecallService($this->ledgerRepo);
     }
 
-    public function emptyLotNumberProvider(): array
+    public static function emptyLotNumberProvider(): array
     {
         return [
             'empty string' => [''],
@@ -33,9 +34,7 @@ class ProductRecallServiceTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider emptyLotNumberProvider
-     */
+    #[DataProvider('emptyLotNumberProvider')]
     public function testTraceThrowsExceptionOnEmptyLotNumber(string $lotNumber): void
     {
         $this->expectException(Exception::class);

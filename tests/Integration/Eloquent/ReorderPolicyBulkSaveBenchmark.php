@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentReorderPolicyRepository;
 use InventoryApp\Domain\Procurement\Aggregates\ReorderPolicy;
@@ -13,7 +14,7 @@ use Ramsey\Uuid\Uuid;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class ReorderPolicyBulkSaveBenchmark extends TestCase
 {
     public function testSaveAllPerformance(): void

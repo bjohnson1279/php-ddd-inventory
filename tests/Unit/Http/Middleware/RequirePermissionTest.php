@@ -6,13 +6,19 @@ use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Http\Middleware\RequirePermission;
 use InventoryApp\Infrastructure\Http\Response;
 
+/** Request surface RequirePermission uses; PHPUnit 12+ can no longer add methods to stdClass mocks. */
+interface PermissionRequestDouble
+{
+    public function input(string $key, mixed $default = null): mixed;
+}
+
 class RequirePermissionTest extends TestCase
 {
     public function test_allows_request_when_permission_exists()
     {
         $middleware = new RequirePermission('purchase_order', 'place');
 
-        $requestMock = $this->getMockBuilder(\stdClass::class)->addMethods(['input'])->getMock();
+        $requestMock = $this->createMock(PermissionRequestDouble::class);
         $requestMock->method('input')
             ->willReturnCallback(function($key) {
                 if ($key === '_auth_permissions') return ['purchase_order:place', 'inventory:view'];
@@ -35,7 +41,7 @@ class RequirePermissionTest extends TestCase
     {
         $middleware = new RequirePermission('purchase_order', 'place');
 
-        $requestMock = $this->getMockBuilder(\stdClass::class)->addMethods(['input'])->getMock();
+        $requestMock = $this->createMock(PermissionRequestDouble::class);
         $requestMock->method('input')
             ->willReturnCallback(function($key) {
                 if ($key === '_auth_permissions') return ['inventory:view'];
@@ -62,7 +68,7 @@ class RequirePermissionTest extends TestCase
     {
         $middleware = new RequirePermission('purchase_order', 'place');
 
-        $requestMock = $this->getMockBuilder(\stdClass::class)->addMethods(['input'])->getMock();
+        $requestMock = $this->createMock(PermissionRequestDouble::class);
         $requestMock->method('input')
             ->willReturnCallback(function($key) {
                 if ($key === '_auth_permissions') return [];
@@ -85,7 +91,7 @@ class RequirePermissionTest extends TestCase
     {
         $middleware = new RequirePermission('purchase_order', 'place');
 
-        $requestMock = $this->getMockBuilder(\stdClass::class)->addMethods(['input'])->getMock();
+        $requestMock = $this->createMock(PermissionRequestDouble::class);
         $requestMock->method('input')
             ->willReturnCallback(function($key) {
                 if ($key === '_auth_permissions') return ['*:*'];
@@ -107,7 +113,7 @@ class RequirePermissionTest extends TestCase
     {
         $middleware = new RequirePermission('purchase_order', 'place');
 
-        $requestMock = $this->getMockBuilder(\stdClass::class)->addMethods(['input'])->getMock();
+        $requestMock = $this->createMock(PermissionRequestDouble::class);
         $requestMock->method('input')
             ->willReturnCallback(function($key) {
                 if ($key === '_auth_permissions') return ['purchase_order:place'];

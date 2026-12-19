@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use InventoryApp\Domain\Inventory\Services\SlottingOptimizer;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class SlottingOptimizerTest extends TestCase
 {
     private string $tenantId;

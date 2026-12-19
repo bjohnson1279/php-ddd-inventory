@@ -30,7 +30,7 @@ class EloquentComplianceLedgerRepository implements ComplianceLedgerRepositoryIn
     /**
      * @return ComplianceLedgerEntry[]
      */
-    public function findAll(string $tenantId = null): array
+    public function findAll(?string $tenantId = null): array
     {
         $query = ComplianceLedgerModel::query();
         if ($tenantId !== null) {
@@ -45,7 +45,7 @@ class EloquentComplianceLedgerRepository implements ComplianceLedgerRepositoryIn
         return $results;
     }
 
-    public function getLastEntry(string $tenantId = null): ?ComplianceLedgerEntry
+    public function getLastEntry(?string $tenantId = null): ?ComplianceLedgerEntry
     {
         $query = ComplianceLedgerModel::query();
         if ($tenantId !== null) {

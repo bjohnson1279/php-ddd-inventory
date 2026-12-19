@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace tests\Integration\Infrastructure\IoT;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use InventoryApp\Infrastructure\IoT\MqttIngestService;
@@ -29,7 +30,7 @@ use PhpAmqpLib\Channel\AMQPChannel;
 
 require_once __DIR__ . '/../../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class RfidBulkScanTest extends TestCase
 {
     private EloquentRfidTagRepository $rfidTagRepo;

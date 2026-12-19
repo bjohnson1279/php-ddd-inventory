@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\TenantRegistry;
 use InventoryApp\Infrastructure\Persistence\TenantConnectionPool;
@@ -14,7 +15,7 @@ use InventoryApp\Infrastructure\ServiceContainer;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class TenantIsolationTest extends TestCase
 {
     private $db;

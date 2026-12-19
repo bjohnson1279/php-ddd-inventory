@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Application\Identity\UseCases;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Identity\UseCases\RegisterUser;
 use InventoryApp\Domain\Identity\Repositories\UserRepositoryInterface;
@@ -24,9 +25,7 @@ class RegisterUserTest extends TestCase
         return $user;
     }
 
-    /**
-     * @dataProvider validRegistrationProvider
-     */
+    #[DataProvider('validRegistrationProvider')]
     public function testRegisterUserSavesNewUserAndDispatchesEvents(string $email, string $password, string $name, string $expectedEmail): void
     {
         $repo = $this->createMock(UserRepositoryInterface::class);
@@ -41,7 +40,7 @@ class RegisterUserTest extends TestCase
         (new RegisterUser($repo, $dispatcher))->execute('u1', 't1', $email, $password, $name);
     }
 
-    public function validRegistrationProvider(): array
+    public static function validRegistrationProvider(): array
     {
         return [
             'standard success' => ['new@store.com', 'password123', 'New User', 'new@store.com'],
@@ -88,9 +87,7 @@ class RegisterUserTest extends TestCase
         (new RegisterUser($repo, $dispatcher))->execute('u3', 't2', 'new2@store.com', 'password123', 'Cross Tenant User', 'actor-1');
     }
 
-    /**
-     * @dataProvider invalidInputProvider
-     */
+    #[DataProvider('invalidInputProvider')]
     public function testRegisterUserThrowsOnInvalidInput(string $email, string $password, string $tenantId, string $expectedException, string $expectedMessage): void
     {
         $repo = $this->createMock(UserRepositoryInterface::class);
@@ -104,7 +101,7 @@ class RegisterUserTest extends TestCase
         (new RegisterUser($repo, $dispatcher))->execute('u-invalid', $tenantId, $email, $password, 'New User');
     }
 
-    public function invalidInputProvider(): array
+    public static function invalidInputProvider(): array
     {
         return [
             'invalid email format' => [

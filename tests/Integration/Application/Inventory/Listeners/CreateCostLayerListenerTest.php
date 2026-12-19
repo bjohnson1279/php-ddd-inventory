@@ -2,6 +2,7 @@
 
 namespace Tests\Integration\Application\Inventory\Listeners;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Inventory\Listeners\CreateCostLayerListener;
 use InventoryApp\Domain\Inventory\Events\StockReceived;
@@ -15,7 +16,7 @@ use Ramsey\Uuid\Uuid;
 
 require_once __DIR__ . '/../../../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 class CreateCostLayerListenerTest extends TestCase
 {
     private $costLayerRepo;

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentInventoryCountRepository;
 use InventoryApp\Domain\Inventory\Entities\InventoryCount;
@@ -11,7 +12,7 @@ use InventoryApp\Domain\Inventory\ValueObjects\Quantity;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentInventoryCountRepositoryTest extends TestCase
 {
     public function test_save_and_find(): void

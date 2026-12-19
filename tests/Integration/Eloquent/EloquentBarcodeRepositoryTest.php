@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentBarcodeRepository;
 use InventoryApp\Domain\Barcode\ValueObjects\Barcode;
@@ -13,7 +14,7 @@ use InventoryApp\Domain\Barcode\Aggregates\VariantBarcodeSet;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentBarcodeRepositoryTest extends TestCase
 {
     private EloquentBarcodeRepository $repo;

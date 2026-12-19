@@ -7,7 +7,7 @@ class RateLimitingService {
         TenantBillingTier $tier,
         float $currentTokens,
         float $lastRefillTime,
-        float $currentTime = null
+        ?float $currentTime = null
     ): array {
         if ($currentTime === null) {
             $currentTime = microtime(true);
@@ -57,7 +57,7 @@ class BillingHookService {
     public function evaluateOverages(
         ApiUsageRecord $record,
         TenantBillingTier $tier,
-        \DateTimeImmutable $currentTime = null
+        ?\DateTimeImmutable $currentTime = null
     ): array {
         if ($currentTime === null) {
             $currentTime = new \DateTimeImmutable();

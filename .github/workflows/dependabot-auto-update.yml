@@ -1,0 +1,41 @@
+name: Dependabot Auto-Update
+
+# Keeps auto-merge-enabled Dependabot PRs up to date with master so the
+# "branch must be up to date" rule doesn't stall auto-merge. Logic lives in
+# bjohnson1279/inventory/.github/workflows/dependabot-auto-update-reusable.yml.
+# Needs the DEPENDABOT_AUTOMATION_TOKEN secret (fine-grained PAT with
+# Contents + Pull requests read/write on this repo).
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    # Backstop for merges whose push didn't start workflows, and for PRs that
+    # were waiting behind one that failed.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      max-updates:
+        description: "How many behind PRs to update (a number, or 'all')"
+        required: false
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: dependabot-auto-update
+  cancel-in-progress: false
+
+jobs:
+  auto-update:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: bjohnson1279/inventory/.github/workflows/dependabot-auto-update-reusable.yml@main
+    with:
+      max-updates: ${{ inputs.max-updates || '1' }}
+    secrets:
+      automation-token: ${{ secrets.DEPENDABOT_AUTOMATION_TOKEN }}

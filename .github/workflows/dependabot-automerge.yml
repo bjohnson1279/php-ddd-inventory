@@ -33,3 +33,5 @@ jobs:
       high-risk-packages: "illuminate/*,php-amqplib/php-amqplib,php-mqtt/client"
       merge-method: "squash"
       pr-number: ${{ inputs.pr-number || '' }}
+    secrets:
+      automation-token: ${{ secrets.DEPENDABOT_AUTOMATION_TOKEN }}

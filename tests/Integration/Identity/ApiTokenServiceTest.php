@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Identity;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Identity\ApiTokenService;
 use Illuminate\Database\Capsule\Manager as DB;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class ApiTokenServiceTest extends TestCase
 {
     private string $userId;

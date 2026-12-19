@@ -11,7 +11,7 @@ interface ComplianceLedgerRepositoryInterface
     /**
      * @return ComplianceLedgerEntry[]
      */
-    public function findAll(string $tenantId = null): array;
+    public function findAll(?string $tenantId = null): array;
     
-    public function getLastEntry(string $tenantId = null): ?ComplianceLedgerEntry;
+    public function getLastEntry(?string $tenantId = null): ?ComplianceLedgerEntry;
 }

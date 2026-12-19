@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentKitRepository;
 use InventoryApp\Domain\Kit\Aggregates\Kit;
@@ -11,7 +12,7 @@ use InventoryApp\Domain\Kit\ValueObjects\KitComponent;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentKitRepositoryTest extends TestCase
 {
     public function testSaveAndRetrieveKit(): void

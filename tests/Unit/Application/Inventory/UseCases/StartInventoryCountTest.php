@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Application\Inventory\UseCases;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Inventory\UseCases\StartInventoryCount;
 use InventoryApp\Domain\Inventory\Repositories\InventoryCountRepositoryInterface;
@@ -17,9 +18,7 @@ class StartInventoryCountTest extends TestCase
         $this->countRepo = $this->createMock(InventoryCountRepositoryInterface::class);
     }
 
-    /**
-     * @dataProvider countIdProvider
-     */
+    #[DataProvider('countIdProvider')]
     public function testStartInventoryCountSavesNewAggregate(string $countId): void
     {
         $this->countRepo->expects($this->once())->method('save')
@@ -33,7 +32,7 @@ class StartInventoryCountTest extends TestCase
         $useCase->execute($countId);
     }
 
-    public function countIdProvider(): array
+    public static function countIdProvider(): array
     {
         return [
             'simple id' => ['c-1'],
@@ -97,19 +96,13 @@ class StartInventoryCountTest extends TestCase
 
     public function testExecuteCanBeCalledMultipleTimesToStartMultipleCounts(): void
     {
+        $expectedIds = ['c-1', 'c-2'];
         $this->countRepo->expects($this->exactly(2))->method('save')
-            ->withConsecutive(
-                [$this->callback(function (InventoryCount $c) {
-                    return $c->getId() === 'c-1'
-                        && $c->getStatus()->equals(CountStatus::started())
-                        && count($c->getItems()) === 0;
-                })],
-                [$this->callback(function (InventoryCount $c) {
-                    return $c->getId() === 'c-2'
-                        && $c->getStatus()->equals(CountStatus::started())
-                        && count($c->getItems()) === 0;
-                })]
-            );
+            ->willReturnCallback(function (InventoryCount $c) use (&$expectedIds): void {
+                $this->assertSame(array_shift($expectedIds), $c->getId());
+                $this->assertTrue($c->getStatus()->equals(CountStatus::started()));
+                $this->assertCount(0, $c->getItems());
+            });
 
         $useCase = new StartInventoryCount($this->countRepo);
 

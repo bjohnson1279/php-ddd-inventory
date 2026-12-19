@@ -92,7 +92,7 @@ class ReorderPointForecaster
                             $diffSeconds = $po->updatedAt->getTimestamp() - $po->createdAt->getTimestamp();
                             $leadTimes[] = max(0.0, $diffSeconds / (24 * 60 * 60));
                         } else {
-                            $leadTimes[] = (double) $leadTimeDays;
+                            $leadTimes[] = (float) $leadTimeDays;
                         }
                     }
 

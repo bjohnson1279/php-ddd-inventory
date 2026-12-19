@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Domain\Procurement\Events;
 
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Domain\Procurement\Events\ReorderPointReachedEvent;
 use InventoryApp\Domain\Shared\Events\DomainEvent;
 use DateTimeImmutable;
 
-/**
- * @covers \InventoryApp\Domain\Procurement\Events\ReorderPointReachedEvent
- */
+#[CoversClass(\InventoryApp\Domain\Procurement\Events\ReorderPointReachedEvent::class)]
 class ReorderPointReachedEventTest extends TestCase
 {
     public function testCanCreateEvent()

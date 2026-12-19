@@ -54,3 +54,4 @@ patch_*.sh
 patch.diff
 
 *.timestamp-*.mjs
+.phpunit.cache/

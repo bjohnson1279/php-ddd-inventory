@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Application\Identity\UseCases;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Identity\UseCases\AssignRoleToUser;
 use InventoryApp\Domain\Identity\Repositories\UserRepositoryInterface;
@@ -28,9 +29,7 @@ class AssignRoleToUserTest extends TestCase
 
     // ── AssignRoleToUser ──────────────────────────────────────────────────────
 
-    /**
-     * @dataProvider roleAssignmentProvider
-     */
+    #[DataProvider('roleAssignmentProvider')]
     public function testAssignRoleGrantsNewPermissionToTarget(string $roleToAssign, string $expectedPermission): void
     {
         $admin  = $this->makeUser('admin-1', Role::ADMIN);
@@ -62,7 +61,7 @@ class AssignRoleToUserTest extends TestCase
         (new AssignRoleToUser($repo))->execute('target-1', $roleToAssign, 'admin-1');
     }
 
-    public function roleAssignmentProvider(): array
+    public static function roleAssignmentProvider(): array
     {
         return [
             'assign manager role' => [Role::MANAGER, Permission::REPORTS_VIEW],
@@ -95,9 +94,7 @@ class AssignRoleToUserTest extends TestCase
         (new AssignRoleToUser($repo))->execute('target-user', Role::MANAGER, 'actor-custom');
     }
 
-    /**
-     * @dataProvider unauthorizedRolesProvider
-     */
+    #[DataProvider('unauthorizedRolesProvider')]
     public function testAssignRoleThrowsWhenActorLacksPermission(string $actorRole): void
     {
         $actor  = $this->makeUser('actor', $actorRole);
@@ -115,7 +112,7 @@ class AssignRoleToUserTest extends TestCase
         (new AssignRoleToUser($repo))->execute('target', Role::MANAGER, 'actor');
     }
 
-    public function unauthorizedRolesProvider(): array
+    public static function unauthorizedRolesProvider(): array
     {
         return [
             'staff role' => [Role::STAFF],

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentProductRepository;
 use InventoryApp\Domain\Inventory\ValueObjects\SKU;
@@ -12,7 +13,7 @@ use InventoryApp\Domain\Inventory\Entities\Product;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentProductRepositoryTest extends TestCase
 {
     protected function setUp(): void

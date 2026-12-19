@@ -2,10 +2,19 @@
 
 namespace Tests\Unit\Infrastructure\Http\Middleware;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Http\Middleware\AuthMiddleware;
 use InventoryApp\Infrastructure\Identity\ApiTokenService;
 use InventoryApp\Infrastructure\Http\Response;
+
+/** Request surface AuthMiddleware uses; PHPUnit 12+ can no longer add methods to stdClass mocks. */
+interface AuthRequestDouble
+{
+    public function header(string $name, mixed $default = null): mixed;
+
+    public function merge(array $values): void;
+}
 
 class AuthMiddlewareTest extends TestCase
 {
@@ -20,7 +29,7 @@ class AuthMiddlewareTest extends TestCase
 
     public function testMissingAuthHeaderReturns401(): void
     {
-        $request = $this->getMockBuilder(\stdClass::class)->addMethods(['header'])->getMock();
+        $request = $this->createMock(AuthRequestDouble::class);
         $request->method('header')->with('Authorization', '')->willReturn('');
 
         $response = $this->middleware->handle($request, function() {});
@@ -32,7 +41,7 @@ class AuthMiddlewareTest extends TestCase
 
     public function testInvalidTokenReturns401(): void
     {
-        $request = $this->getMockBuilder(\stdClass::class)->addMethods(['header'])->getMock();
+        $request = $this->createMock(AuthRequestDouble::class);
         $request->method('header')->with('Authorization', '')->willReturn('Bearer invalid-token');
 
         $this->tokenService->method('validate')->with('invalid-token')->willReturn(null);
@@ -45,9 +54,7 @@ class AuthMiddlewareTest extends TestCase
 
     public function testValidTokenCallsNext(): void
     {
-        $request = $this->getMockBuilder(\stdClass::class)
-            ->addMethods(['header', 'merge'])
-            ->getMock();
+        $request = $this->createMock(AuthRequestDouble::class);
         $request->method('header')->willReturn('Bearer valid-token');
 
         $tokenData = (object)['user_id' => 'u1', 'tenant_id' => 't1'];
@@ -69,14 +76,10 @@ class AuthMiddlewareTest extends TestCase
         $this->assertTrue($called);
     }
 
-    /**
-     * @dataProvider tenantlessTokenProvider
-     */
+    #[DataProvider('tenantlessTokenProvider')]
     public function testTokenWithoutTenantIsRejectedWith401(object $tokenData): void
     {
-        $request = $this->getMockBuilder(\stdClass::class)
-            ->addMethods(['header', 'merge'])
-            ->getMock();
+        $request = $this->createMock(AuthRequestDouble::class);
         $request->method('header')->willReturn('Bearer tenantless-token');
         $request->expects($this->never())->method('merge');
 

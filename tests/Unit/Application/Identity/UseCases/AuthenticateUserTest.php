@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Application\Identity\UseCases;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Identity\UseCases\AuthenticateUser;
 use InventoryApp\Domain\Identity\Repositories\UserRepositoryInterface;
@@ -31,9 +32,7 @@ class AuthenticateUserTest extends TestCase
         );
     }
 
-    /**
-     * @dataProvider validAuthenticationProvider
-     */
+    #[DataProvider('validAuthenticationProvider')]
     public function testExecuteReturnsTokenOnSuccess(string $email, string $password, string $tenantId, string $expectedTrimmedTenantId): void
     {
         $user = $this->makeUser('u1', $email, $password);
@@ -56,7 +55,7 @@ class AuthenticateUserTest extends TestCase
         $this->assertEquals('generated_token', $token);
     }
 
-    public function validAuthenticationProvider(): array
+    public static function validAuthenticationProvider(): array
     {
         return [
             'standard success' => ['user@store.com', 'password123', 't1', 't1'],
@@ -69,9 +68,7 @@ class AuthenticateUserTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidCredentialsProvider
-     */
+    #[DataProvider('invalidCredentialsProvider')]
     public function testExecuteThrowsOnInvalidCredentials(string $email, string $password, string $tenantId, bool $userExists, string $userEmail = 'user@store.com', string $userPassword = 'password123'): void
     {
         $mockedUser = $userExists ? $this->makeUser('u1', $userEmail, $userPassword) : null;
@@ -93,7 +90,7 @@ class AuthenticateUserTest extends TestCase
         $useCase->execute($email, $password, $tenantId);
     }
 
-    public function invalidCredentialsProvider(): array
+    public static function invalidCredentialsProvider(): array
     {
         return [
             'user not found' => ['unknown@store.com', 'password123', 't1', false],
@@ -107,9 +104,7 @@ class AuthenticateUserTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider inactiveUserProvider
-     */
+    #[DataProvider('inactiveUserProvider')]
     public function testExecuteThrowsWhenUserIsInactive(string $email, string $providedPassword, string $tenantId, string $actualPassword): void
     {
         $user = $this->makeUser('u1', $email, $actualPassword, false);
@@ -131,7 +126,7 @@ class AuthenticateUserTest extends TestCase
         $useCase->execute($email, $providedPassword, $tenantId);
     }
 
-    public function inactiveUserProvider(): array
+    public static function inactiveUserProvider(): array
     {
         return [
             'correct password' => ['user@store.com', 'password123', 't1', 'password123'],
@@ -189,9 +184,7 @@ class AuthenticateUserTest extends TestCase
         $useCase->execute($email, $password, $tenantId);
     }
 
-    /**
-     * @dataProvider invalidTenantIdProvider
-     */
+    #[DataProvider('invalidTenantIdProvider')]
     public function testExecuteThrowsOnInvalidTenantId(string $tenantId, string $expectedMessage = 'TenantId cannot be empty'): void
     {
         $email = 'user@store.com';
@@ -211,7 +204,7 @@ class AuthenticateUserTest extends TestCase
         $useCase->execute($email, $password, $tenantId);
     }
 
-    public function invalidTenantIdProvider(): array
+    public static function invalidTenantIdProvider(): array
     {
         return [
             'empty tenant id' => [''],

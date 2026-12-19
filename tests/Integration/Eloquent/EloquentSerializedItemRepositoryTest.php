@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentSerializedItemRepository;
 use InventoryApp\Domain\Serial\ValueObjects\SerialNumber;
@@ -12,7 +13,7 @@ use InventoryApp\Domain\Serial\Aggregates\SerializedItem;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentSerializedItemRepositoryTest extends TestCase
 {
     private EloquentSerializedItemRepository $repo;

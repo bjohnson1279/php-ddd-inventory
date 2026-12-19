@@ -536,12 +536,12 @@ class ReceiveRMATest extends TestCase
             ->with('rma_1')
             ->willReturn($rma);
 
+        $expectedReceipts = [['var_1', 5, RMADisposition::Restock], ['var_2', 2, RMADisposition::Restock]];
         $rma->expects($this->exactly(2))
             ->method('receiveItem')
-            ->withConsecutive(
-                ['var_1', 5, RMADisposition::Restock],
-                ['var_2', 2, RMADisposition::Restock]
-            );
+            ->willReturnCallback(function (string $variantId, int $amount, RMADisposition $disposition) use (&$expectedReceipts): void {
+                $this->assertSame(array_shift($expectedReceipts), [$variantId, $amount, $disposition]);
+            });
 
         $this->productRepositoryMock->expects($this->once())
             ->method('findByIds')
@@ -575,12 +575,14 @@ class ReceiveRMATest extends TestCase
             ->method('save')
             ->with($this->isInstanceOf(InventoryCostLayer::class));
 
+        $expectedJournal = [['tenant_1', 'var_1', 5000, 'rma_1'], ['tenant_1', 'var_2', 3000, 'rma_1']];
         $this->journalServiceMock->expects($this->exactly(2))
             ->method('onStockReturned')
-            ->withConsecutive(
-                ['tenant_1', 'var_1', 5000, 'rma_1', $this->isInstanceOf(\DateTimeImmutable::class)],
-                ['tenant_1', 'var_2', 3000, 'rma_1', $this->isInstanceOf(\DateTimeImmutable::class)]
-            );
+            ->willReturnCallback(function (...$args) use (&$expectedJournal) {
+                $this->assertSame(array_shift($expectedJournal), array_slice($args, 0, 4));
+                $this->assertInstanceOf(\DateTimeImmutable::class, $args[4]);
+                return $this->createStub(\InventoryApp\Domain\Accounting\Aggregates\JournalEntry::class);
+            });
 
         $this->rmaRepositoryMock->expects($this->once())
             ->method('save')

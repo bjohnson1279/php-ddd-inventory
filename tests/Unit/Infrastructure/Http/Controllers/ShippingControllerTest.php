@@ -187,9 +187,7 @@ namespace Tests\Unit\Infrastructure\Http\Controllers {
             $this->assertEquals(201, $response->getStatusCode());
         }
 
-        /**
-         * @dataProvider missingRequiredParametersProvider
-         */
+        #[\PHPUnit\Framework\Attributes\DataProvider('missingRequiredParametersProvider')]
         public function testPurchaseLabelMissingParametersReturns400(array $payload): void
         {
             $_SERVER['auth.tenant_id'] = 'system';
@@ -206,7 +204,7 @@ namespace Tests\Unit\Infrastructure\Http\Controllers {
             $this->assertEquals('Missing required parameters for shipping label purchase.', $content['error']);
         }
 
-        public function missingRequiredParametersProvider(): array
+        public static function missingRequiredParametersProvider(): array
         {
             return [
                 'empty body' => [[]],

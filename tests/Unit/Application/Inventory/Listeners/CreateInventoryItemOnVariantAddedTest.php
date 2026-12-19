@@ -26,7 +26,7 @@ class CreateInventoryItemOnVariantAddedTest extends TestCase
         $useCase->expects($this->once())
             ->method('execute')
             ->with(
-                $this->isType('string'),
+                $this->isString(),
                 'SKU-123',
                 'Test Product (SKU-123)',
                 'ELECTRONICS',

@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Eloquent;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Infrastructure\Persistence\Repositories\EloquentStockOnboardingRepository;
 use InventoryApp\Domain\Inventory\Aggregates\StockOnboarding;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class EloquentStockOnboardingRepositoryTest extends TestCase
 {
     private EloquentStockOnboardingRepository $repo;

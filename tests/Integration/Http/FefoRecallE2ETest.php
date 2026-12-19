@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Http;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Illuminate\Database\Capsule\Manager as DB;
 
 require_once __DIR__ . '/../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class FefoRecallE2ETest extends TestCase
 {
     private static ?int $pid = null;

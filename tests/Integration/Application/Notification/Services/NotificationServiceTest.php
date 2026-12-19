@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration\Application\Notification\Services;
 
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use InventoryApp\Application\Notification\Services\NotificationService;
 use InventoryApp\Infrastructure\Models\NotificationModel;
 
 require_once __DIR__ . '/../../../bootstrap.php';
 
-/** @group integration */
+#[Group('integration')]
 final class NotificationServiceTest extends TestCase
 {
     private NotificationService $service;

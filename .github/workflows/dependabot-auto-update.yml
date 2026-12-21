@@ -23,7 +23,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
+  issues: write
 
 concurrency:
   group: dependabot-auto-update
@@ -33,9 +34,11 @@ jobs:
   auto-update:
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
+      issues: write
     uses: bjohnson1279/inventory/.github/workflows/dependabot-auto-update-reusable.yml@main
     with:
       max-updates: ${{ inputs.max-updates || '1' }}
+      require-auto-merge: false
     secrets:
       automation-token: ${{ secrets.DEPENDABOT_AUTOMATION_TOKEN }}

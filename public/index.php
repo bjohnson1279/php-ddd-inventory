@@ -1944,6 +1944,47 @@ if ($method === 'GET' && $uri === '/api/reports/valuation') {
 }
 
 // ── Reporting & Analytics ───────────────────────────────────────────────────
+// With STORAGE_MODE=canonical set explicitly, reports run on inventory.report_* under forced RLS;
+// tenant and actor come only from the verified token.
+if (($uri === '/api/reports' || preg_match('#^/api/reports/(?!valuation$|shared/)#', $uri))
+    && strtolower(trim((string)getenv('STORAGE_MODE'))) === 'canonical') {
+    requireAuth('reports', 'view', $request);
+    $reportCtl = new \InventoryApp\Infrastructure\Http\Controllers\CanonicalReportController(
+        \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::fromConfig(
+            \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::loadConfig()
+        )->reports
+    );
+    $reportInput = $method === 'POST' ? json_decode(file_get_contents('php://input'), true) : [];
+    $reportInput = is_array($reportInput) ? $reportInput : [];
+    $reportUser = isset($_SERVER['auth.user_id']) ? (string)$_SERVER['auth.user_id'] : null;
+    $response = match (true) {
+        $method === 'GET' && $uri === '/api/reports' => $reportCtl->list(tenantId()),
+        $method === 'POST' && $uri === '/api/reports' => $reportCtl->create(tenantId(), $reportUser, $reportInput),
+        $method === 'GET' && $uri === '/api/reports/executions' => $reportCtl->executions(tenantId()),
+        $method === 'GET' && $uri === '/api/reports/schedules' => $reportCtl->schedules(tenantId()),
+        $method === 'POST' && $uri === '/api/reports/scheduler/tick' => $reportCtl->runDue(tenantId()),
+        $method === 'GET' && preg_match('#^/api/reports/executions/([^/]+)/content$#', $uri, $m) === 1
+            => $reportCtl->content(tenantId(), urldecode($m[1])),
+        $method === 'GET' && preg_match('#^/api/reports/executions/([^/]+)$#', $uri, $m) === 1
+            => $reportCtl->execution(tenantId(), urldecode($m[1])),
+        $method === 'POST' && preg_match('#^/api/reports/schedules/([^/]+)/active$#', $uri, $m) === 1
+            => $reportCtl->setScheduleActive(tenantId(), urldecode($m[1]), $reportInput),
+        $method === 'POST' && preg_match('#^/api/reports/([^/]+)/execute$#', $uri, $m) === 1
+            => $reportCtl->execute(tenantId(), $reportUser, urldecode($m[1]), $reportInput),
+        $method === 'POST' && preg_match('#^/api/reports/([^/]+)/schedule$#', $uri, $m) === 1
+            => $reportCtl->schedule(tenantId(), $reportUser, urldecode($m[1]), $reportInput),
+        default => new \InventoryApp\Infrastructure\Http\Response(['error' => 'Not found'], 404),
+    };
+    if ($response instanceof \InventoryApp\Infrastructure\Http\FileResponse) {
+        foreach ($response->getHeaders() as $header => $value) {
+            header("{$header}: {$value}");
+        }
+    }
+    http_response_code($response->getStatusCode());
+    echo $response->getContent();
+    exit;
+}
+
 if ($method === 'GET' && $uri === '/api/reports') {
     requireAuth();
     $response = (new \InventoryApp\Infrastructure\Http\Controllers\ReportController())->listReportDefinitions($request, tenantId());

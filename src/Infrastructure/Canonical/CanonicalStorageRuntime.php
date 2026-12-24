@@ -20,6 +20,7 @@ class CanonicalStorageRuntime
     public CanonicalExtendedFeaturesRepository $extendedFeatures;
     public CanonicalCycleCountRepository $cycleCounts;
     public CanonicalApprovalRepository $approvals;
+    public CanonicalReportRepository $reports;
 
     public function __construct(PDO $pdo, string $schema = 'inventory')
     {
@@ -30,6 +31,7 @@ class CanonicalStorageRuntime
         $this->extendedFeatures = new CanonicalExtendedFeaturesRepository($pdo, $schema);
         $this->cycleCounts = new CanonicalCycleCountRepository($pdo, $schema);
         $this->approvals = new CanonicalApprovalRepository($pdo, $schema);
+        $this->reports = new CanonicalReportRepository($pdo, $schema);
     }
 
     public static function loadConfig(?array $env = null): array

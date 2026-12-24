@@ -1,11 +1,39 @@
 <?php
 
 require_once __DIR__ . '/../vendor/autoload.php';
+
+$once = in_array('--once', $argv);
+
+// On canonical storage the reports are built by the shared schema. Forced RLS hides the list of
+// tenants from the runtime role, so the operator names them.
+if (strtolower(trim((string)getenv('STORAGE_MODE'))) === 'canonical') {
+    $tenants = array_filter(array_map('trim', explode(',', (string)getenv('REPORTING_WORKER_TENANT'))));
+    if ($tenants === []) {
+        fwrite(STDERR, "[ReportWorker] REPORTING_WORKER_TENANT is required when STORAGE_MODE=canonical\n");
+        exit(1);
+    }
+    $runtimeClass = \InventoryApp\Infrastructure\Canonical\CanonicalStorageRuntime::class;
+    $reports = $runtimeClass::fromConfig($runtimeClass::loadConfig())->reports;
+    do {
+        foreach ($tenants as $tenant) {
+            try {
+                foreach ($reports->runDue($tenant) as $execution) {
+                    echo "[ReportWorker] Report execution {$execution->id}: {$execution->status}\n";
+                }
+            } catch (\Throwable $e) {
+                fwrite(STDERR, '[ReportWorker] Scheduled reports failed: ' . $e->getMessage() . "\n");
+            }
+        }
+        if (!$once) {
+            sleep(60);
+        }
+    } while (!$once);
+    exit(0);
+}
+
 $capsule = require_once __DIR__ . '/../src/Infrastructure/Persistence/bootstrap_database.php';
 
 use Illuminate\Database\Capsule\Manager as DB;
-
-$once = in_array('--once', $argv);
 
 echo "[ReportWorker] Starting PHP report worker...\n";
 
@@ -43,30 +71,12 @@ do {
     try {
         $pendingExecs = DB::table('report_executions')->where('status', 'PENDING')->get();
         foreach ($pendingExecs as $exec) {
-            echo "[ReportWorker] Processing report execution {$exec->id}...\n";
-            DB::table('report_executions')->where('id', $exec->id)->update(['status' => 'PROCESSING']);
-            
-            try {
-                // Mock report generation logic
-                $def = DB::table('report_definitions')->where('id', $exec->report_definition_id)->first();
-                if (!$def) throw new \Exception("Report definition not found");
-                
-                $filename = strtolower($def->type) . "_{$exec->id}.{$exec->format}";
-                $fileUrl = "/uploads/reports/{$filename}";
-                
-                DB::table('report_executions')->where('id', $exec->id)->update([
-                    'status' => 'COMPLETED',
-                    'file_url' => $fileUrl,
-                    'updated_at' => date('Y-m-d H:i:s')
-                ]);
-                echo "[ReportWorker] Report {$exec->id} generated at {$fileUrl}\n";
-            } catch (\Throwable $e) {
-                DB::table('report_executions')->where('id', $exec->id)->update([
-                    'status' => 'FAILED',
-                    'updated_at' => date('Y-m-d H:i:s')
-                ]);
-                echo "[ReportWorker] Error processing report {$exec->id}: " . $e->getMessage() . "\n";
-            }
+            // Legacy storage has no report builder. Say so instead of reporting a file that does not exist.
+            DB::table('report_executions')->where('id', $exec->id)->update([
+                'status' => 'FAILED',
+                'updated_at' => date('Y-m-d H:i:s')
+            ]);
+            echo "[ReportWorker] Report {$exec->id} failed: report exports need STORAGE_MODE=canonical\n";
         }
     } catch (\Throwable $e) {
         echo "[ReportWorker] Execution error: " . $e->getMessage() . "\n";

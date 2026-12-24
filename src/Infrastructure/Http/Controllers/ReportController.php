@@ -355,13 +355,14 @@ class ReportController
                 'type' => $body['type'] ?? 'CUSTOM',
                 'filters' => json_encode($body['filters'] ?? []),
                 'grouping' => json_encode($body['grouping'] ?? []),
-                'created_by' => 'system',
+                'created_by' => $_SERVER['auth.user_id'] ?? 'system',
                 'created_at' => date('Y-m-d H:i:s'),
                 'updated_at' => date('Y-m-d H:i:s')
             ]);
             return new Response(['success' => true, 'id' => $id], 201);
         } catch (Exception $e) {
-            return new Response(['error' => $e->getMessage()], 500);
+            error_log('[ReportController] ' . $e->getMessage());
+            return new Response(['error' => 'An internal server error occurred.'], 500);
         }
     }
 
@@ -371,7 +372,8 @@ class ReportController
             $reports = DB::table('report_definitions')->where('tenant_id', $tenantId)->get();
             return new Response(['reports' => $reports], 200);
         } catch (Exception $e) {
-            return new Response(['error' => $e->getMessage()], 500);
+            error_log('[ReportController] ' . $e->getMessage());
+            return new Response(['error' => 'An internal server error occurred.'], 500);
         }
     }
 
@@ -394,7 +396,8 @@ class ReportController
             ]);
             return new Response(['success' => true, 'schedule_id' => $id], 201);
         } catch (Exception $e) {
-            return new Response(['error' => $e->getMessage()], 500);
+            error_log('[ReportController] ' . $e->getMessage());
+            return new Response(['error' => 'An internal server error occurred.'], 500);
         }
     }
 
@@ -416,7 +419,8 @@ class ReportController
             ]);
             return new Response(['success' => true, 'executionId' => $id], 202);
         } catch (Exception $e) {
-            return new Response(['error' => $e->getMessage()], 500);
+            error_log('[ReportController] ' . $e->getMessage());
+            return new Response(['error' => 'An internal server error occurred.'], 500);
         }
     }
 
@@ -430,7 +434,8 @@ class ReportController
             $execution = DB::table('report_executions')->where('id', $link->report_execution_id)->first();
             return new Response(['success' => true, 'fileUrl' => $execution->file_url], 200);
         } catch (Exception $e) {
-            return new Response(['error' => $e->getMessage()], 500);
+            error_log('[ReportController] ' . $e->getMessage());
+            return new Response(['error' => 'An internal server error occurred.'], 500);
         }
     }
 }

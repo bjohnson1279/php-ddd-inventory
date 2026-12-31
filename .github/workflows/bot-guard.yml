@@ -11,7 +11,7 @@ jobs:
   audit-bot-pr:
     name: Audit Bot PR Diff & Guardrails
     runs-on: ubuntu-latest
-    if: contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'dependabot') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette')
+    if: contains(github.actor, 'jules') || contains(github.actor, 'sentinel') || contains(github.actor, 'dependabot') || contains(github.event.pull_request.user.login, 'dependabot') || contains(github.head_ref, 'sentinel') || contains(github.head_ref, 'jules') || contains(github.head_ref, 'bolt') || contains(github.head_ref, 'palette')
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -37,7 +37,7 @@ jobs:
           fi
 
           # 2. Reject Zero-Diff / Hallucinatory Acknowledgment PRs & Journal-Only PRs
-          if [ "${{ github.actor }}" != "dependabot" ] && [ "${{ github.actor }}" != "dependabot[bot]" ]; then
+          if [ "${{ github.event.pull_request.user.login }}" != "dependabot[bot]" ]; then
             CHANGED_FILES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -v '^\.jules/' | grep -v '^\.Jules/' | grep -v 'package.*json' | grep -v 'composer\.lock' | grep -v 'Gemfile\.lock' | grep -v 'pnpm-lock\.yaml' | grep -v 'mix\.lock' | grep -v 'Cargo\.lock' || true)
             if [ -z "$CHANGED_FILES" ]; then
               echo "❌ ERROR: PR contains 0 non-metadata code changes (hallucinatory task acknowledgment or journal notes only). Auto-failing."

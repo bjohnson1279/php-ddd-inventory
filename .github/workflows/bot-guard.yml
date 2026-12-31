@@ -131,7 +131,9 @@ jobs:
           if echo "$MODIFIED_FILES" | grep -E '(composer\.json|composer\.lock)'; then
             if [ -f "composer.lock" ] && command -v composer &> /dev/null; then
               echo "Running composer audit..."
-              composer audit
+              # --locked: this job never runs composer install. Newer Composer releases
+              # fail a plain audit without vendor/; older ones silently skipped it.
+              composer audit --locked
             fi
           fi
 

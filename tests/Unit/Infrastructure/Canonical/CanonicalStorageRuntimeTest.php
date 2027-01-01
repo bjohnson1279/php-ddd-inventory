@@ -65,6 +65,36 @@ class CanonicalStorageRuntimeTest extends TestCase
         $this->assertSame('inventory', $valid['schema']);
     }
 
+    public function testHttpHandlerHasNoDefaultJwtSecret(): void
+    {
+        $original = getenv('JWT_SECRET');
+        $token = CanonicalHttpHandler::encodeHs256Jwt(
+            ['tenantId' => 'tenant-alpha', 'sub' => 'u-1', 'exp' => time() + 3600],
+            'fallback-jwt-secret-key-123!'
+        );
+
+        try {
+            foreach (['JWT_SECRET', 'JWT_SECRET=', 'JWT_SECRET=   '] as $missing) {
+                putenv($missing);
+                try {
+                    CanonicalHttpHandler::handle(
+                        'GET',
+                        '/api/v1/canonical/status',
+                        ['Authorization' => "Bearer {$token}"],
+                        [],
+                        null,
+                        []
+                    );
+                    $this->fail('A token was checked without a configured key');
+                } catch (\RuntimeException $e) {
+                    $this->assertStringContainsString('JWT_SECRET environment variable is not set', $e->getMessage());
+                }
+            }
+        } finally {
+            putenv($original === false ? 'JWT_SECRET' : "JWT_SECRET={$original}");
+        }
+    }
+
     public function testHttpHandlerEnforcesJwtTenantAndStorageMode(): void
     {
         putenv('JWT_SECRET=php-canonical-test-secret');

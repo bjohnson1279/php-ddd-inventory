@@ -50,14 +50,13 @@ class CanonicalHttpHandler
         }
         return $payload;
     }
+
+    /** There is no default, because a key in public code lets anyone forge a login. */
     private static function getJwtSecret(): string
     {
         $secret = getenv('JWT_SECRET');
         if ($secret === false || trim($secret) === '') {
-            if (getenv('APP_ENV') === 'production') {
-                throw new \RuntimeException('FATAL: JWT_SECRET environment variable is not set.');
-            }
-            return 'fallback-jwt-secret-key-123!';
+            throw new \RuntimeException('FATAL: JWT_SECRET environment variable is not set.');
         }
         return $secret;
     }

@@ -7,6 +7,8 @@ use InventoryApp\Infrastructure\Http\Controllers\AuthController;
 use InventoryApp\Infrastructure\Http\RequestInterface;
 use InventoryApp\Application\Identity\UseCases\RegisterUser;
 use InventoryApp\Application\Identity\UseCases\AuthenticateUser;
+use InventoryApp\Domain\Identity\Repositories\UserRepositoryInterface;
+use InventoryApp\Infrastructure\Identity\ApiTokenService;
 use InventoryApp\Infrastructure\Http\Response;
 use Exception;
 use InvalidArgumentException;
@@ -181,6 +183,26 @@ class AuthControllerTest extends TestCase
         $content = json_decode($response->getContent(), true);
         $this->assertArrayHasKey('error', $content);
         $this->assertEquals('Invalid credentials.', $content['error']);
+    }
+
+    public function testLoginWithUnknownUserReturns401FromRealUseCase(): void
+    {
+        $requestMock = $this->createMock(RequestInterface::class);
+        $requestMock->method('validate')->willReturn([
+            'email'     => 'nobody@example.com',
+            'password'  => 'wrong-password',
+            'tenant_id' => 'tenant-1',
+        ]);
+        $users = $this->createMock(UserRepositoryInterface::class);
+        $users->expects($this->once())->method('findByEmail')->willReturn(null);
+
+        $response = $this->controller->login(
+            $requestMock,
+            new AuthenticateUser($users, $this->createMock(ApiTokenService::class))
+        );
+
+        $this->assertEquals(401, $response->getStatusCode());
+        $this->assertEquals(['error' => 'Invalid credentials.'], json_decode($response->getContent(), true));
     }
 
     public function testLoginReturns200WithTokenOnSuccess(): void

@@ -9,6 +9,7 @@ use InventoryApp\Domain\Identity\Repositories\UserRepositoryInterface;
 use InventoryApp\Infrastructure\Identity\ApiTokenService;
 use InventoryApp\Domain\Identity\Entities\User;
 use InventoryApp\Domain\Identity\ValueObjects\TenantId;
+use DomainException;
 use InvalidArgumentException;
 use Exception;
 
@@ -84,7 +85,7 @@ class AuthenticateUserTest extends TestCase
 
         $useCase = new AuthenticateUser($repo, $tokenService);
 
-        $this->expectException(Exception::class);
+        $this->expectException(DomainException::class);
         $this->expectExceptionMessage('Invalid credentials.');
 
         $useCase->execute($email, $password, $tenantId);
@@ -105,7 +106,7 @@ class AuthenticateUserTest extends TestCase
     }
 
     #[DataProvider('inactiveUserProvider')]
-    public function testExecuteThrowsWhenUserIsInactive(string $email, string $providedPassword, string $tenantId, string $actualPassword): void
+    public function testExecuteThrowsWhenUserIsInactive(string $email, string $providedPassword, string $tenantId, string $actualPassword, string $expectedMessage): void
     {
         $user = $this->makeUser('u1', $email, $actualPassword, false);
 
@@ -120,8 +121,8 @@ class AuthenticateUserTest extends TestCase
 
         $useCase = new AuthenticateUser($repo, $tokenService);
 
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessage('Account is deactivated. Contact your administrator.');
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage($expectedMessage);
 
         $useCase->execute($email, $providedPassword, $tenantId);
     }
@@ -129,9 +130,10 @@ class AuthenticateUserTest extends TestCase
     public static function inactiveUserProvider(): array
     {
         return [
-            'correct password' => ['user@store.com', 'password123', 't1', 'password123'],
-            'incorrect password' => ['user@store.com', 'wrong', 't1', 'password123'],
-            'empty password' => ['user@store.com', '', 't1', 'password123'],
+            'correct password' => ['user@store.com', 'password123', 't1', 'password123', 'Account is deactivated. Contact your administrator.'],
+            // Only someone who knows the password may learn that the account is deactivated.
+            'incorrect password' => ['user@store.com', 'wrong', 't1', 'password123', 'Invalid credentials.'],
+            'empty password' => ['user@store.com', '', 't1', 'password123', 'Invalid credentials.'],
         ];
     }
 

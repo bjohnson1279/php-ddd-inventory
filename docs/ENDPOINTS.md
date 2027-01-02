@@ -9,6 +9,7 @@ This document lists the complete set of HTTP routes implemented in the PHP appli
 ### 1. Register / Organization Setup
 *   **URL**: `/api/setup`
 *   **Method**: `POST`
+*   **Headers**: `X-Setup-Token: <SETUP_TOKEN>`. It must match the server's `SETUP_TOKEN` setting. Without that setting the route returns 403, unless `ALLOW_PUBLIC_SIGNUP=true`.
 *   **Body**:
     ```json
     {

@@ -126,8 +126,8 @@ services:
     image: eclipse-mosquitto:2.0
     container_name: ddd_inventory_mqtt
     ports:
-      - "1885:1883"
-      - "9003:9001"
+      - "127.0.0.1:1885:1883"
+      - "127.0.0.1:9003:9001"
     volumes:
       - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
     networks:

@@ -18,7 +18,7 @@ async function request(path: string, opts: RequestInit = {}) {
 
 export default {
   get: (path: string) => request(path, { method: 'GET' }),
-  post: (path: string, body?: any) => request(path, { method: 'POST', body: JSON.stringify(body) }),
+  post: (path: string, body?: any, headers?: Record<string, string>) => request(path, { method: 'POST', body: JSON.stringify(body), headers }),
   put: (path: string, body?: any) => request(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: (path: string) => request(path, { method: 'DELETE' }),
   setToken: (t: string) => { token = t; localStorage.setItem('token', t); },

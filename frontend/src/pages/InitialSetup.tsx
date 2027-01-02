@@ -8,6 +8,7 @@ export default function InitialSetup() {
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [message, setMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -22,7 +23,7 @@ export default function InitialSetup() {
         adminName,
         adminEmail,
         adminPassword
-      });
+      }, { 'X-Setup-Token': setupToken });
       setMessage(res.message || 'Setup complete. You can now log in.');
     } catch (err: any) {
       setMessage(err.message || 'Error');
@@ -58,6 +59,11 @@ export default function InitialSetup() {
       <div className="form-group">
         <label htmlFor="adminPassword">Admin Password</label>
         <input id="adminPassword" type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="•••••••• (Min 8 characters)" />
+      </div>
+
+      <div className="form-group">
+        <label htmlFor="setupToken">Setup Token</label>
+        <input id="setupToken" type="password" autoComplete="off" value={setupToken} onChange={(e) => setSetupToken(e.target.value)} placeholder="SETUP_TOKEN from the server's settings" />
       </div>
 
       <button type="submit" className="btn-primary" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }} disabled={isLoading} aria-busy={isLoading}>

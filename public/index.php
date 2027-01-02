@@ -861,6 +861,10 @@ if ($method === 'POST' && $uri === '/auth/register') {
 if ($method === 'POST' && $uri === '/api/setup') {
     $middleware = new \InventoryApp\Infrastructure\Http\Middleware\RateLimitMiddleware(5, 60, 'setup');
     $response = $middleware->handle($request, function ($req) {
+        if (!\InventoryApp\Infrastructure\Identity\SetupAccess::isAllowed($_SERVER['HTTP_X_SETUP_TOKEN'] ?? null)) {
+            return new \InventoryApp\Infrastructure\Http\Response(['error' => 'Tenant registration is disabled'], 403);
+        }
+
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $orgName = $body['orgName'] ?? '';
